@@ -111,7 +111,7 @@ func TestSummaryTurnFlowAndRejectionFallback(t *testing.T) {
 	}
 	// A truncated summary is rejected deterministically and trimming takes over.
 	summaryOK = false
-	for i := 0; i < 12; i++ {
+	for range 12 {
 		f.add(strings.Repeat("q", 300), strings.Repeat("a", 300))
 	}
 	if err := s.Sync(); err != nil {

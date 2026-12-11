@@ -46,9 +46,9 @@ func detectPtrace() bool {
 	if err != nil {
 		return false
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "TracerPid:") {
-			pid := strings.TrimSpace(strings.TrimPrefix(line, "TracerPid:"))
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if after, ok := strings.CutPrefix(line, "TracerPid:"); ok {
+			pid := strings.TrimSpace(after)
 			if pid != "0" {
 				return true
 			}

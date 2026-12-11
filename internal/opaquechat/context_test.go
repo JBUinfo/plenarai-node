@@ -29,7 +29,7 @@ func TestProjectionAlternatesAndKeepsStablePrefix(t *testing.T) {
 	}
 	p.Exchanges = append(p.Exchanges, Exchange{N: 4, User: "next question", Assistant: "ok"})
 	next := buildProjection(p, "another")
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		if next[i] != msgs[i] {
 			t.Fatalf("prefix changed between turns at message %d", i)
 		}

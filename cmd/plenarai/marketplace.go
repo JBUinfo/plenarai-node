@@ -62,14 +62,14 @@ func init() {
 		}
 		list := func(value string) []string {
 			out := []string{}
-			for _, v := range strings.Split(value, ",") {
+			for v := range strings.SplitSeq(value, ",") {
 				if v = strings.TrimSpace(v); v != "" {
 					out = append(out, v)
 				}
 			}
 			return out
 		}
-		body, err := json.Marshal(map[string]interface{}{"description": description, "tags": list(tags), "languages": list(languages)})
+		body, err := json.Marshal(map[string]any{"description": description, "tags": list(tags), "languages": list(languages)})
 		if err != nil {
 			return err
 		}

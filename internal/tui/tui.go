@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -168,7 +169,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	s := titleStyle.Render("  PlenarAI") + "\n\n"
+	var s strings.Builder
+	s.WriteString(titleStyle.Render("  PlenarAI") + "\n\n")
 
 	switch m.state {
 	case stateMenu:
@@ -177,38 +179,38 @@ func (m Model) View() string {
 			if m.cursor == i {
 				cursor = "> "
 			}
-			s += cursor + item + "\n"
+			s.WriteString(cursor + item + "\n")
 		}
-		s += "\n" + statusStyle.Render("Use arrows to navigate, enter to select, q to quit")
+		s.WriteString("\n" + statusStyle.Render("Use arrows to navigate, enter to select, q to quit"))
 	case stateProviders:
-		s += "Choose an online provider. Popularity is usage, not quality.\n\n"
+		s.WriteString("Choose an online provider. Popularity is usage, not quality.\n\n")
 		for i, p := range m.providers {
 			mark := "  "
 			if i == m.cursor {
 				mark = "> "
 			}
-			s += fmt.Sprintf("%s%s (%s) · %.2f credits\n", mark, p.ModelName, p.UserID, math.Max(1, p.MinCost))
+			fmt.Fprintf(&s, "%s%s (%s) · %.2f credits\n", mark, p.ModelName, p.UserID, math.Max(1, p.MinCost))
 		}
-		s += "\nEnter to select, esc to return"
+		s.WriteString("\nEnter to select, esc to return")
 	case stateAsk:
 		if m.providerID != "" {
-			s += fmt.Sprintf("Provider: %s (%s) · %.2f credits; no judges\n\n", m.providerName, m.providerID, m.cost)
+			fmt.Fprintf(&s, "Provider: %s (%s) · %.2f credits; no judges\n\n", m.providerName, m.providerID, m.cost)
 		} else {
-			s += "Optional evaluation · 1 credit; additional nodes and judges\n\n"
+			s.WriteString("Optional evaluation · 1 credit; additional nodes and judges\n\n")
 		}
-		s += "Enter your question:\n\n"
-		s += "> " + m.input + "█\n\n"
-		s += statusStyle.Render("Press enter to submit, esc to go back")
+		s.WriteString("Enter your question:\n\n")
+		s.WriteString("> " + m.input + "█\n\n")
+		s.WriteString(statusStyle.Render("Press enter to submit, esc to go back"))
 	case stateResult:
 		if m.err != "" {
-			s += errorStyle.Render(m.err) + "\n"
+			s.WriteString(errorStyle.Render(m.err) + "\n")
 		} else {
-			s += m.result + "\n"
+			s.WriteString(m.result + "\n")
 		}
-		s += "\n" + statusStyle.Render("Press enter or esc to go back")
+		s.WriteString("\n" + statusStyle.Render("Press enter or esc to go back"))
 	}
 
-	return s
+	return s.String()
 }
 
 func Run() error {
@@ -222,7 +224,7 @@ func submitAndWait(question, providerID string, cost float64) string {
 	if err != nil {
 		return fmt.Sprintf("Error: %v", err)
 	}
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		time.Sleep(2 * time.Second)
 		poll, err := questioner.PollResult(result.QuestionID)
 		if err != nil {

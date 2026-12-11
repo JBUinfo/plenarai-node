@@ -80,8 +80,7 @@ func processOpaque(ctx context.Context, key *ecdh.PrivateKey, raw json.RawMessag
 	messages := append([]inference.Message{{Role: "system", Content: prompt}}, input.Messages...)
 	text, usage, err := complete(ctx, messages, inference.GenerationOptions{})
 	if err != nil {
-		var window *inference.ContextWindowError
-		if errors.As(err, &window) {
+		if window, ok := errors.AsType[*inference.ContextWindowError](err); ok {
 			body, _ := json.Marshal(OpaqueAnswer{Reason: "context_window_exceeded", Usage: &inference.Usage{PromptTokens: window.PromptTokens}, ContextWindowTokens: window.Window})
 			defer opaque.Zero(body)
 			return opaque.SealResponse(r, shared, body, "failed", "invalid_context", signer)

@@ -141,7 +141,7 @@ func validIdentifierList(value string, numericLeadingZeroAllowed bool) bool {
 	if value == "" {
 		return false
 	}
-	for _, identifier := range strings.Split(value, ".") {
+	for identifier := range strings.SplitSeq(value, ".") {
 		if identifier == "" {
 			return false
 		}
@@ -338,7 +338,7 @@ func expectedChecksum(sumURL, assetName string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == assetName {
 			return fields[0], nil

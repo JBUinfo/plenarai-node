@@ -20,7 +20,7 @@ import (
 
 func TestScoreJobRejectsExcessiveCandidatesBeforeInference(t *testing.T) {
 	candidates := map[string]string{}
-	for i := 0; i < maxScoreCandidates+1; i++ {
+	for i := range maxScoreCandidates + 1 {
 		candidates[fmt.Sprint(i)] = "answer"
 	}
 	key, raw := encryptedRequest(t, securework.Version, "question", candidates)

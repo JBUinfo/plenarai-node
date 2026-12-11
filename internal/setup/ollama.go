@@ -228,7 +228,7 @@ func PullModel(url, modelName string) error {
 	if url == "" {
 		url = DefaultOllamaURL
 	}
-	payload, err := json.Marshal(map[string]interface{}{"name": modelName, "stream": true})
+	payload, err := json.Marshal(map[string]any{"name": modelName, "stream": true})
 	if err != nil {
 		return err
 	}

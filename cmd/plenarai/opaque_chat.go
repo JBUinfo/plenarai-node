@@ -349,8 +349,8 @@ func runOpaqueChat(cmd *cobra.Command, args []string) error {
 			}
 			continue
 		}
-		if strings.HasPrefix(text, "/constraint ") {
-			values := append(append([]string{}, s.Constraints...), strings.TrimSpace(strings.TrimPrefix(text, "/constraint ")))
+		if after, ok := strings.CutPrefix(text, "/constraint "); ok {
+			values := append(append([]string{}, s.Constraints...), strings.TrimSpace(after))
 			if e := s.SetConstraints(values); e != nil {
 				return e
 			}

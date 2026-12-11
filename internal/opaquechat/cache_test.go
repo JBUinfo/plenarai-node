@@ -159,7 +159,7 @@ func serveFakeChain(t *testing.T, f *fakeChain) *Vault {
 }
 func TestSyncCacheIncrementalCorruptionAndRollback(t *testing.T) {
 	f := newFakeChain(t)
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		f.add("question "+strconv.Itoa(i), "answer "+strconv.Itoa(i))
 	}
 	v := serveFakeChain(t, f)

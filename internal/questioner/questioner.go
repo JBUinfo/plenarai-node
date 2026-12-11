@@ -28,7 +28,7 @@ func Ask(question, nodeID string, costs ...float64) (*AskResponse, error) {
 	if len(costs) > 0 {
 		cost = costs[0]
 	}
-	payload := map[string]interface{}{"question": question, "cost": cost}
+	payload := map[string]any{"question": question, "cost": cost}
 	if nodeID != "" {
 		payload["target_node_id"] = nodeID
 	}

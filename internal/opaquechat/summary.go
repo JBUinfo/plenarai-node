@@ -79,7 +79,7 @@ func validateSummary(text string, meta summaryMeta, active *activeSummary, st *c
 	}
 	body := strings.TrimSpace(strings.Join(lines[:len(lines)-1], "\n"))
 	next := 0
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimRight(line, " \t\r")
 		for i, h := range summaryHeadings {
 			if line == h {

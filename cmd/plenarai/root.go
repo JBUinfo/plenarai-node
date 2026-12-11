@@ -290,7 +290,7 @@ var askCmd = &cobra.Command{
 		}
 		fmt.Println("Waiting for response...")
 
-		for i := 0; i < 30; i++ {
+		for range 30 {
 			time.Sleep(2 * time.Second)
 			poll, err := questioner.PollResult(result.QuestionID)
 			if err != nil {
@@ -443,7 +443,7 @@ var statusCmd = &cobra.Command{
 	},
 }
 
-func apiGet(authHeader, path string, out interface{}) error {
+func apiGet(authHeader, path string, out any) error {
 	req, _ := http.NewRequest(http.MethodGet, config.ServerURL+path, nil)
 	req.Header.Set("Authorization", authHeader)
 	resp, err := http.DefaultClient.Do(req)

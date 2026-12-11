@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/plenarai/cli/internal/auth"
@@ -214,7 +215,7 @@ func ReplaceConstraints(conversationID string, expectedRevision int64, constrain
 		Conversation Conversation `json:"conversation"`
 		Constraints  []Constraint `json:"constraints"`
 	}
-	err := request(http.MethodPut, "/v0/conversations/"+url.PathEscape(conversationID)+"/constraints", map[string]interface{}{
+	err := request(http.MethodPut, "/v0/conversations/"+url.PathEscape(conversationID)+"/constraints", map[string]any{
 		"expected_revision": expectedRevision,
 		"constraints":       constraints,
 	}, nil, &result, http.StatusOK)
@@ -233,7 +234,7 @@ func PreviewContext(conversationID, message string, modes ...string) (*ContextPr
 
 func PreviewContextFor(conversationID, message, mode, targetNodeID, minimumSecurityClass string, costCredits float64) (*ContextPreview, error) {
 	var result ContextPreview
-	input := map[string]interface{}{
+	input := map[string]any{
 		"message": message,
 		"mode":    mode,
 		"cost":    costCredits,
@@ -453,12 +454,12 @@ func pendingTurnPath(conversationID string, prepare bool) (string, error) {
 	return path, nil
 }
 
-func request(method, path string, body interface{}, headers map[string]string, output interface{}, expected ...int) error {
+func request(method, path string, body any, headers map[string]string, output any, expected ...int) error {
 	return Request(method, path, body, headers, output, expected...)
 }
 
 // Request is the bounded authenticated transport shared by both conversation versions.
-func Request(method, path string, body interface{}, headers map[string]string, output interface{}, expected ...int) error {
+func Request(method, path string, body any, headers map[string]string, output any, expected ...int) error {
 	var payload []byte
 	var err error
 	if body != nil {
@@ -490,13 +491,7 @@ func Request(method, path string, body interface{}, headers map[string]string, o
 		return err
 	}
 	defer resp.Body.Close()
-	statusExpected := false
-	for _, candidate := range expected {
-		if resp.StatusCode == candidate {
-			statusExpected = true
-			break
-		}
-	}
+	statusExpected := slices.Contains(expected, resp.StatusCode)
 	if !statusExpected {
 		var apiError struct {
 			Error string `json:"error"`
@@ -514,6 +509,6 @@ func Request(method, path string, body interface{}, headers map[string]string, o
 
 func SetProvider(conversationID string, revision int64, mode, nodeID string) (*Conversation, error) {
 	var result Conversation
-	err := request(http.MethodPut, "/v0/conversations/"+url.PathEscape(conversationID)+"/provider", map[string]interface{}{"expected_revision": revision, "mode": mode, "target_node_id": nodeID}, nil, &result, http.StatusOK)
+	err := request(http.MethodPut, "/v0/conversations/"+url.PathEscape(conversationID)+"/provider", map[string]any{"expected_revision": revision, "mode": mode, "target_node_id": nodeID}, nil, &result, http.StatusOK)
 	return &result, err
 }

@@ -3,6 +3,7 @@ package securework
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -96,12 +97,7 @@ func (c CapabilityAnnouncement) SupportsWorkKind(workKind string, schemaVersion 
 		workKind = WorkKindQuestion
 	}
 	supported := func(name string) bool {
-		for _, capability := range c.Capabilities {
-			if capability == name {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(c.Capabilities, name)
 	}
 	switch workKind {
 	case WorkKindQuestion:

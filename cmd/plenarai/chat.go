@@ -279,7 +279,7 @@ func resumeActiveTurn(conversation **conversationer.Conversation) error {
 }
 
 func waitForTurn(conversation **conversationer.Conversation, turnID string) error {
-	for attempt := 0; attempt < 60; attempt++ {
+	for attempt := range 60 {
 		time.Sleep(time.Second)
 		view, pollErr := conversationer.GetTurn((*conversation).ID, turnID)
 		if pollErr != nil {
