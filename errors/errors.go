@@ -16,7 +16,7 @@ func New(code, message string) *CLIError {
 }
 
 var (
-	ErrNotAuthenticated = New("AUTH_REQUIRED", "you must login first")
-	ErrConnectionFailed = New("CONN_FAILED", "could not connect to server")
+	ErrNotAuthenticated  = New("AUTH_REQUIRED", "you must login first")
+	ErrConnectionFailed  = New("CONN_FAILED", "could not connect to server")
 	ErrInsufficientFunds = New("NO_FUNDS", "insufficient credits in your account")
 )
