@@ -186,6 +186,15 @@ func Create(v *Vault, owner string, p Provider, archive Archive) (*Session, erro
 	}
 	var out Conversation
 	if err = conversationer.Request("POST", "/v0/opaque-conversations", c, nil, &out, 201); err != nil {
+		// A definite refusal created nothing, so its keys are useless.
+		var apiErr *conversationer.APIError
+		if errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusBadRequest || apiErr.StatusCode == http.StatusConflict) {
+			delete(v.Entries, id)
+			if saveErr := v.Save(); saveErr != nil {
+				return nil, saveErr
+			}
+			return nil, fmt.Errorf("the conversation could not be created: %w", err)
+		}
 		return nil, fmt.Errorf("conversation %s has local keys; resume with --conversation to retry its exact creation: %w", id, err)
 	}
 	e.CreationConfirmed = true

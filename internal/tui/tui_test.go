@@ -42,6 +42,10 @@ func TestMenuFollowsTheSession(t *testing.T) {
 	if got := next.(Model).action; got != (Action{Chat: true, ConversationID: "two"}) {
 		t.Fatalf("resume action = %+v", got)
 	}
+	list, _ := m.Update(providersMsg{rows: []provider{{UserID: "me"}, {UserID: "other"}}})
+	if strings.Count(list.View(), "your node") != 1 {
+		t.Fatalf("own node not marked:\n%s", list.View())
+	}
 	next, _ = m.Update(accountMsg{err: auth.ErrSessionExpired})
 	if view := next.View(); !strings.Contains(view, "Log in") || strings.Contains(view, "Start chatting") {
 		t.Fatalf("expired session menu:\n%s", view)
