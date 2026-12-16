@@ -34,6 +34,7 @@ func init() {
 	chatCmd.Flags().StringVar(&chatConversationID, "conversation", "", "resume this conversation UUID")
 	chatCmd.Flags().StringVar(&chatNodeID, "node-id", "", "direct every turn to this node (default: the one saved with 'plenarai use')")
 	chatCmd.Flags().StringVar(&chatMode, "mode", "directed", "conversation mode: directed or evaluated")
+	_ = chatCmd.Flags().MarkHidden("mode") // only directed chat is promoted
 }
 
 func runChat(cmd *cobra.Command, args []string) error {

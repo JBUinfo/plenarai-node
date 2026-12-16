@@ -90,8 +90,9 @@ func init() {
 	nodeCmd.Flags().StringVarP(&promptFile, "prompt", "p", "", "path to custom prompt file")
 	nodeCmd.Flags().StringVarP(&modelName, "model", "m", "llama3", "ollama model to use (legacy --engine ollama)")
 	nodeCmd.Flags().StringVar(&modelPath, "model-path", "", "path to a custom GGUF model file (uses the bundled llama.cpp engine)")
-	nodeCmd.Flags().IntVar(&contextWindowTokens, "context-window-tokens", inference.DefaultContextWindowTokens, "local llama.cpp context window (4096-32768; evaluated chat may need 8192)")
+	nodeCmd.Flags().IntVar(&contextWindowTokens, "context-window-tokens", inference.DefaultContextWindowTokens, "local llama.cpp context window (4096-32768)")
 	nodeCmd.Flags().BoolVar(&scoreOnly, "score-only", false, "run as judge only: score other nodes' answers, never respond")
+	_ = nodeCmd.Flags().MarkHidden("score-only") // judges are not promoted for now
 	nodeCmd.Flags().Float64Var(&minNodeCost, "min-cost", 0, "minimum question price this node will answer")
 	setupCmd.Flags().StringVar(&setupEngine, "engine", "llama", "inference engine: llama (default) or ollama")
 	setupCmd.Flags().StringVar(&setupModelPath, "model-path", "", "use an existing GGUF file instead of downloading the default model")
@@ -273,8 +274,9 @@ func depositStake(target float64) error {
 }
 
 var scorerRegisterCmd = &cobra.Command{
-	Use:   "scorer-register",
-	Short: "Register this account as a scorer node (eligibility rules apply)",
+	Use:    "scorer-register",
+	Hidden: true,
+	Short:  "Register this account as a scorer node (eligibility rules apply)",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		auth.LoadConfig()
 
@@ -427,7 +429,6 @@ var statusCmd = &cobra.Command{
 			Earnings      float64 `json:"earnings"`
 			TotalAnswered int     `json:"total_answered"`
 			TotalWon      int     `json:"total_won"`
-			IsScorer      bool    `json:"is_scorer"`
 		}
 		if err := apiGet("/v0/node/stake", &stake); err == nil {
 			fmt.Printf("Stake:   %.2f credits", stake.StakeAmount)
@@ -437,11 +438,6 @@ var statusCmd = &cobra.Command{
 			fmt.Println()
 			fmt.Printf("Answered: %d   Won: %d\n", stake.TotalAnswered, stake.TotalWon)
 			fmt.Printf("Earnings: %.2f credits\n", stake.Earnings)
-			scorerState := "no"
-			if stake.IsScorer {
-				scorerState = "yes"
-			}
-			fmt.Printf("Scorer:  %s\n", scorerState)
 		}
 
 		// Selected model

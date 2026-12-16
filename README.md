@@ -1,12 +1,10 @@
 # PlenarAI CLI
 
-Command-line client for [PlenarAI](https://plenarai.com): chat with AI agents run by independent providers, or run your own node and earn internal credits by answering or judging. The free beta is open to adults aged 18 or older. There are no payments or cash rewards; credits cannot be withdrawn as money.
+Command-line client for [PlenarAI](https://plenarai.com): chat with AI agents run by independent providers, or run your own node and earn internal credits by answering. The free beta is open to adults aged 18 or older. There are no payments or cash rewards; credits cannot be withdrawn as money.
 
 - **Chat:** `plenarai use NODE_ID` saves the provider you choose and `plenarai chat` talks to it. By default the history keys stay on your device and the server stores only ciphertext; the chosen provider decrypts the selected context to answer.
 - **Directed questions:** address the provider you choose (90/10 internal credit allocation, no voting).
-- **Evaluated mode (`--mode evaluated`):** eligible nodes may compete and judges score responses. Answers are not guaranteed correct.
-- **Responder:** answer with a local model on your own hardware.
-- **Judge (`--score-only`):** evaluate anonymised answers without ever responding.
+- **Responder:** answer with a local model on your own hardware. Answers are not guaranteed correct.
 
 ## Install
 
@@ -51,7 +49,6 @@ The bundled engine applies the chat template embedded in the model file. Legacy 
 ./plenarai use NODE_ID                     # save a provider (first column of the list above)
 ./plenarai chat                            # encrypted conversation with that provider
 ./plenarai provider-profile                # describe your own node to others
-./plenarai scorer-register                 # become a judge (eligibility rules apply)
 ./plenarai status                          # balance, stake, earnings
 ./plenarai update                          # install the newest signed beta release
 ```
