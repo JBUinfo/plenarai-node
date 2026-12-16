@@ -102,3 +102,21 @@ func TestSaveTokensRejectsSymlinkedConfigFile(t *testing.T) {
 		t.Fatal("SaveTokens followed a symlinked config file")
 	}
 }
+
+// A running node must use tokens renewed by another plenarai process.
+func TestLoadTokensSeesTokensRenewedByAnotherProcess(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	viper.Reset()
+	dir := filepath.Join(t.TempDir(), "profile")
+	t.Setenv("PLENARAI_CONFIG_DIR", dir)
+	if err := SaveTokens(&TokenPair{AccessToken: "old", RefreshToken: "old-refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, configFileName), []byte("access_token: new\nrefresh_token: new-refresh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := LoadTokens()
+	if err != nil || tokens.AccessToken != "new" || tokens.RefreshToken != "new-refresh" {
+		t.Fatalf("tokens=%+v err=%v", tokens, err)
+	}
+}

@@ -100,10 +100,28 @@ func Owner() (string, error) {
 	}
 	return me.ID, err
 }
+
+// LookupFingerprint returns the fingerprint of the keys the server lists for a
+// node. Trusting it the first time means trusting the server, as SSH does with
+// an unknown host; callers must save it so that a later change is detected.
+func LookupFingerprint(id string) (string, error) {
+	if !opaque.ValidID(id) {
+		return "", fmt.Errorf("a valid node ID is required")
+	}
+	var p Provider
+	if err := conversationer.Request("GET", "/v0/opaque-providers/"+id, nil, nil, &p, 200); err != nil {
+		return "", err
+	}
+	if p.ID != id || len(p.EncryptionKey) != 32 || len(p.SigningKey) != 32 {
+		return "", fmt.Errorf("the server returned invalid keys for this node")
+	}
+	return opaque.Fingerprint(p.EncryptionKey, p.SigningKey), nil
+}
+
 func GetProvider(id, pin string) (Provider, error) {
 	var p Provider
 	if !opaque.ValidID(id) || len(pin) != 64 {
-		return p, fmt.Errorf("--node-id and --provider-fingerprint (obtained directly from the node operator) are required")
+		return p, fmt.Errorf("a valid node ID and a 64-character fingerprint are required")
 	}
 	err := conversationer.Request("GET", "/v0/opaque-providers/"+id, nil, nil, &p, 200)
 	if err != nil {
@@ -111,7 +129,7 @@ func GetProvider(id, pin string) (Provider, error) {
 	}
 	actual := opaque.Fingerprint(p.EncryptionKey, p.SigningKey)
 	if p.ID != id || len(p.EncryptionKey) != 32 || len(p.SigningKey) != 32 || !opaque.ValidID(p.ModelRevision) || actual != pin || p.Fingerprint != actual || p.ContextWindowTokens < 1 {
-		return p, fmt.Errorf("provider identity does not match the independently verified fingerprint")
+		return p, fmt.Errorf("WARNING: this node's fingerprint is not the expected one. Its operator may have reinstalled it, or someone may be impersonating it. Ask the operator for the fingerprint their node prints when it starts, then run: plenarai use %s --fingerprint FINGERPRINT", id)
 	}
 	return p, nil
 }

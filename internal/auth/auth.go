@@ -36,6 +36,12 @@ func ConfigDir() string {
 	return filepath.Join(home, ".plenarai")
 }
 
+// These errors reach the terminal as they are, so they say what to do next.
+var (
+	ErrNotLoggedIn    = errors.New("you are not logged in. Run 'plenarai login' and then repeat this command (no account yet? run 'plenarai register')")
+	ErrSessionExpired = errors.New("your session has expired or was closed. Run 'plenarai login' and then repeat this command; your credits, stake and downloaded model are not affected")
+)
+
 func Login(email, password string) (*TokenPair, error) {
 	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
 	resp, err := http.Post(config.ServerURL+"/v0/auth/login", "application/json", bytes.NewReader(body))
@@ -88,18 +94,25 @@ func SaveTokens(tokens *TokenPair) error {
 func LoadTokens() (*TokenPair, error) {
 	path, err := configPath(false)
 	if err != nil {
-		return nil, fmt.Errorf("not logged in")
+		return nil, ErrNotLoggedIn
 	}
 	viper.SetConfigFile(path)
 
 	if err := viper.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("not logged in")
+		return nil, ErrNotLoggedIn
 	}
 
-	at := viper.GetString("access_token")
-	rt := viper.GetString("refresh_token")
+	// Another process may have renewed the session. Values this process set
+	// earlier would hide the newer tokens, so read them from the file itself.
+	file := viper.New()
+	file.SetConfigFile(path)
+	if err := file.ReadInConfig(); err != nil {
+		return nil, ErrNotLoggedIn
+	}
+	at := file.GetString("access_token")
+	rt := file.GetString("refresh_token")
 	if at == "" {
-		return nil, fmt.Errorf("not logged in")
+		return nil, ErrNotLoggedIn
 	}
 
 	return &TokenPair{AccessToken: at, RefreshToken: rt}, nil
@@ -120,17 +133,24 @@ func Refresh() error {
 		return err
 	}
 	if tokens.RefreshToken == "" {
-		return fmt.Errorf("no refresh token")
+		return ErrSessionExpired
 	}
 
 	body, _ := json.Marshal(map[string]string{"refresh_token": tokens.RefreshToken})
 	resp, err := http.Post(config.ServerURL+"/v0/auth/refresh", "application/json", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("refresh request failed: %w", err)
+		return fmt.Errorf("could not reach %s to renew your session. Check your internet connection and repeat this command: %w", config.ServerURL, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		// Refresh tokens are single use: another process may have just used it.
+		if latest, err := LoadTokens(); err == nil && latest.RefreshToken != tokens.RefreshToken {
+			return nil
+		}
+		return ErrSessionExpired
+	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("refresh failed (status %d) - login again", resp.StatusCode)
+		return fmt.Errorf("the server could not renew your session (status %d). Wait a minute and repeat this command; you do not need to log in again", resp.StatusCode)
 	}
 
 	var newTokens TokenPair
@@ -172,7 +192,15 @@ func DoAuthenticated(buildReq func() (*http.Request, error)) (*http.Response, er
 	}
 	header2, _ := AuthHeader()
 	req2.Header.Set("Authorization", header2)
-	return http.DefaultClient.Do(req2)
+	resp, err = http.DefaultClient.Do(req2)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		resp.Body.Close()
+		return nil, ErrSessionExpired
+	}
+	return resp, nil
 }
 
 // SaveConfig persists current viper state to the config file.

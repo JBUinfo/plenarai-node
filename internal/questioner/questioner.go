@@ -42,7 +42,7 @@ func Ask(question, nodeID string, costs ...float64) (*AskResponse, error) {
 		return req, nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("connection failed: %w", err)
+		return nil, err
 	}
 	defer resp.Body.Close()
 

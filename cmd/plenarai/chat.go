@@ -9,7 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/plenarai/cli/internal/auth"
 	"github.com/plenarai/cli/internal/conversationer"
+	"github.com/plenarai/cli/internal/opaque"
 )
 
 var (
@@ -28,11 +30,25 @@ var chatCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(chatCmd)
 	chatCmd.Flags().StringVar(&chatConversationID, "conversation", "", "resume this conversation UUID")
-	chatCmd.Flags().StringVar(&chatNodeID, "node-id", "", "direct every turn to this node UUID")
+	chatCmd.Flags().StringVar(&chatNodeID, "node-id", "", "direct every turn to this node (default: the one saved with 'plenarai use')")
 	chatCmd.Flags().StringVar(&chatMode, "mode", "directed", "conversation mode: directed or evaluated")
 }
 
 func runChat(cmd *cobra.Command, args []string) error {
+	auth.LoadConfig()
+	// A resumed conversation keeps its own provider.
+	if chatConversationID == "" && !strings.EqualFold(strings.TrimSpace(chatMode), "evaluated") {
+		chatNodeID, chatFingerprint = withSavedProvider(strings.TrimSpace(chatNodeID), strings.TrimSpace(chatFingerprint))
+		if chatNodeID == "" {
+			return errChooseProvider()
+		}
+		if chatPrivacy == opaque.PrivacyMode {
+			var err error
+			if chatFingerprint, err = resolveFingerprint(chatNodeID, chatFingerprint); err != nil {
+				return err
+			}
+		}
+	}
 	if chatPrivacy == "client_encrypted_v2" {
 		return runOpaqueChat(cmd, args)
 	}
@@ -96,13 +112,13 @@ func runChat(cmd *cobra.Command, args []string) error {
 			}
 			updated, err := conversationer.SetProvider(conversation.ID, conversation.Revision, mode, nodeID)
 			if err != nil {
-				fmt.Printf("provider change failed: %v\\n", err)
+				fmt.Printf("provider change failed: %v\n", err)
 				continue
 			}
 			conversation = updated
 			chatMode = mode
 			chatNodeID = nodeID
-			fmt.Printf("Provider preference updated (revision %d).\\n", conversation.Revision)
+			fmt.Printf("Provider preference updated (revision %d).\n", conversation.Revision)
 		case trimmed == "/new":
 			created, err := conversationer.Create("")
 			if err != nil {

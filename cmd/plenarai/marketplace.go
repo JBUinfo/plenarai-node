@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/plenarai/cli/internal/auth"
@@ -47,7 +48,7 @@ func init() {
 		if len(rows) == 0 {
 			fmt.Println("No published providers.")
 		}
-		fmt.Println("Choose a provider: plenarai chat --node-id <UUID>")
+		fmt.Println("The first column is the node ID. Save one as your default: plenarai use NODE_ID")
 		return nil
 	}}
 	providers.Flags().StringVar(&search, "search", "", "filter model, description, topics or language")
@@ -56,10 +57,6 @@ func init() {
 	var description, tags, languages string
 	profile := &cobra.Command{Use: "provider-profile", Short: "Replace your public description, topics and language tags", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		auth.LoadConfig()
-		header, err := auth.AuthHeader()
-		if err != nil {
-			return err
-		}
 		list := func(value string) []string {
 			out := []string{}
 			for v := range strings.SplitSeq(value, ",") {
@@ -73,13 +70,16 @@ func init() {
 		if err != nil {
 			return err
 		}
-		req, err := http.NewRequest(http.MethodPut, config.ServerURL+"/v0/node/profile", bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Authorization", header)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+		ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
+		defer cancel()
+		resp, err := auth.DoAuthenticated(func() (*http.Request, error) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPut, config.ServerURL+"/v0/node/profile", bytes.NewReader(body))
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Content-Type", "application/json")
+			return req, nil
+		})
 		if err != nil {
 			return err
 		}

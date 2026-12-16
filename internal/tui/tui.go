@@ -244,19 +244,20 @@ func submitAndWait(question, providerID string, cost float64) string {
 }
 
 func fetchBalance() string {
-	header, err := auth.AuthHeader()
-	if err != nil {
+	if _, err := auth.LoadTokens(); err != nil {
 		return "Not logged in. Use 'plenarai login' first."
 	}
 
-	req, _ := http.NewRequest(http.MethodGet, config.ServerURL+"/v0/wallet", nil)
-	req.Header.Set("Authorization", header)
-
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := auth.DoAuthenticated(func() (*http.Request, error) {
+		return http.NewRequest(http.MethodGet, config.ServerURL+"/v0/wallet", nil)
+	})
 	if err != nil {
 		return fmt.Sprintf("Connection error: %v", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Sprintf("Balance unavailable (status %d)", resp.StatusCode)
+	}
 
 	var wallet struct {
 		BalanceCredits float64 `json:"balance_credits"`

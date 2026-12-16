@@ -22,7 +22,7 @@ var chatCost float64
 
 func init() {
 	chatCmd.Flags().StringVar(&chatPrivacy, "privacy", opaque.PrivacyMode, "privacy: client_encrypted_v2 or explicit server_readable")
-	chatCmd.Flags().StringVar(&chatFingerprint, "provider-fingerprint", "", "independently verified provider public-key fingerprint")
+	chatCmd.Flags().StringVar(&chatFingerprint, "provider-fingerprint", "", "check the provider against this fingerprint (default: saved, or added automatically)")
 	chatCmd.Flags().Float64Var(&chatCost, "cost", 1, "credits per encrypted turn")
 	keys := &cobra.Command{Use: "keys", Short: "Export or import password-encrypted conversation keys"}
 	export := &cobra.Command{Use: "export FILE", Args: cobra.ExactArgs(1), Short: "Back up conversation keys (does not export the remote ciphertext history)", RunE: func(cmd *cobra.Command, args []string) error {
@@ -79,6 +79,10 @@ func init() {
 		if err != nil {
 			return err
 		}
+		_, pin = withSavedProvider(node, pin)
+		if pin, err = resolveFingerprint(node, pin); err != nil {
+			return err
+		}
 		p, err := opaquechat.GetProvider(node, pin)
 		if err != nil {
 			return err
@@ -132,6 +136,10 @@ func init() {
 		auth.LoadConfig()
 		owner, err := opaquechat.Owner()
 		if err != nil {
+			return err
+		}
+		_, legacyPin = withSavedProvider(legacyNode, legacyPin)
+		if legacyPin, err = resolveFingerprint(legacyNode, legacyPin); err != nil {
 			return err
 		}
 		p, err := opaquechat.GetProvider(legacyNode, legacyPin)

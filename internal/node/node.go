@@ -22,6 +22,7 @@ import (
 	"github.com/plenarai/cli/internal/crypto"
 	"github.com/plenarai/cli/internal/inference"
 	"github.com/plenarai/cli/internal/opaque"
+	"github.com/plenarai/cli/internal/opaquechat"
 	"github.com/plenarai/cli/internal/securework"
 	"github.com/plenarai/cli/internal/security"
 	"github.com/plenarai/cli/internal/update"
@@ -83,7 +84,7 @@ func Run(cfg Config) error {
 	security.StartPeriodicScrub(30 * time.Second)
 
 	if _, err := auth.LoadTokens(); err != nil {
-		return fmt.Errorf("not logged in: %w", err)
+		return err
 	}
 
 	privKey, err := crypto.LoadOrGenerateKey(cfg.ConfigDir)
@@ -164,7 +165,14 @@ func Run(cfg Config) error {
 	if cfg.ModelPath != "" && !cfg.ScoreOnly {
 		capabilities.Capabilities = append(capabilities.Capabilities, opaque.Capability, opaque.ContextGzipCapability)
 		capabilities.OpaqueSigningKey = []byte(securework.SigningKey(privKey.Bytes()).Public().(ed25519.PublicKey))
-		fmt.Printf("Provider identity fingerprint: %s\\n", opaque.Fingerprint(privKey.PublicKey().Bytes(), capabilities.OpaqueSigningKey))
+		fingerprint := opaque.Fingerprint(privKey.PublicKey().Bytes(), capabilities.OpaqueSigningKey)
+		if id, err := opaquechat.Owner(); err != nil {
+			logger.Log.Warn("could not read this node's ID", "error", err)
+			fmt.Printf("Fingerprint: %s\n", fingerprint)
+		} else {
+			fmt.Printf("\nNode ID:     %s\nFingerprint: %s\n", id, fingerprint)
+			fmt.Printf("To let someone use your node, send them this command:\n  plenarai use %s\nThey can add --fingerprint %s to verify it is really you.\n\n", id, fingerprint)
+		}
 	}
 
 	quit := make(chan os.Signal, 1)
@@ -333,7 +341,7 @@ func dial(wsURL string) (*websocket.Conn, error) {
 		case http.StatusTooManyRequests:
 			return nil, fmt.Errorf("rejected: too many node connections from your IP (server limit reached)")
 		case http.StatusUnauthorized:
-			return nil, fmt.Errorf("session expired: run 'plenarai login' again")
+			return nil, auth.ErrSessionExpired
 		default:
 			return nil, fmt.Errorf("connection rejected with status %d", resp.StatusCode)
 		}

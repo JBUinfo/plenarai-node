@@ -35,11 +35,16 @@ import (
 
 var verbose bool
 
+// minStakeDeposit matches the server's minimum for one deposit.
+const minStakeDeposit = 5.0
+
 var rootCmd = &cobra.Command{
 	Use:   "plenarai",
 	Short: "PlenarAI - Independent AI Marketplace",
 	Long:  "CLI client for the PlenarAI platform. Ask questions or run as a node to earn credits.",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		// Flags and arguments are valid by now: show later errors without the help text.
+		cmd.SilenceUsage = true
 		logger.Init(verbose)
 		update.CleanupOldBinary()
 		return config.ValidateServerURL()
@@ -77,9 +82,9 @@ func init() {
 	rootCmd.AddCommand(scorerRegisterCmd)
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(updateCmd)
-	askCmd.Flags().StringVar(&askNodeID, "node-id", "", "send only to this provider UUID")
+	askCmd.Flags().StringVar(&askNodeID, "node-id", "", "send only to this provider (default: the one saved with 'plenarai use')")
 	askCmd.Flags().Float64Var(&askCost, "cost", 1, "question price in credits; must meet the chosen provider minimum")
-	askCmd.Flags().StringVar(&askMode, "mode", "directed", "directed (requires --node-id) or evaluated (explicit optional evaluation)")
+	askCmd.Flags().StringVar(&askMode, "mode", "directed", "directed (one provider) or evaluated (explicit optional evaluation)")
 
 	nodeCmd.Flags().StringVarP(&promptFile, "prompt", "p", "", "path to custom prompt file")
 	nodeCmd.Flags().StringVarP(&modelName, "model", "m", "llama3", "ollama model to use (legacy --engine ollama)")
@@ -91,7 +96,7 @@ func init() {
 	setupCmd.Flags().StringVar(&setupModelPath, "model-path", "", "use an existing GGUF file instead of downloading the default model")
 	setupCmd.Flags().StringVar(&setupModelURL, "model-url", "", "download a specific GGUF URL instead of the default model")
 	nodeCmd.Flags().StringVar(&ollamaURL, "ollama-url", "http://localhost:11434", "ollama API URL")
-	nodeCmd.Flags().Float64VarP(&stakeAmount, "stake", "s", 0, "deposit credits as stake before connecting (skipped if already staked)")
+	nodeCmd.Flags().Float64VarP(&stakeAmount, "stake", "s", 0, "top up your stake to this many credits before connecting (no charge if you already have them)")
 	setupCmd.Flags().BoolVar(&noUI, "no-ui", false, "disable progress bars (useful for logs/CI)")
 }
 
@@ -183,18 +188,33 @@ var nodeCmd = &cobra.Command{
 	},
 }
 
-func depositStake(amount float64) error {
-	header, err := auth.AuthHeader()
-	if err != nil {
-		return err
+// depositStake raises the stake to target and charges only the difference.
+func depositStake(target float64) error {
+	var current struct {
+		StakeAmount float64 `json:"stake_amount"`
+	}
+	if err := apiGet("/v0/node/stake", &current); err != nil {
+		return fmt.Errorf("could not check your current stake, so nothing was deposited: %w", err)
+	}
+	amount := target - current.StakeAmount
+	if amount <= 0 {
+		fmt.Printf("Stake: %.1f credits already deposited; nothing charged.\n", current.StakeAmount)
+		return nil
+	}
+	if current.StakeAmount > 0 && amount < minStakeDeposit {
+		return fmt.Errorf("you have %.2f credits staked and each deposit must be at least %.0f. Use --stake %.2f or more, or leave out --stake", current.StakeAmount, minStakeDeposit, current.StakeAmount+minStakeDeposit)
 	}
 	body, _ := json.Marshal(map[string]float64{"amount": amount})
-	req, _ := http.NewRequest(http.MethodPost, config.ServerURL+"/v0/node/stake", bytes.NewReader(body))
-	req.Header.Set("Authorization", header)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := auth.DoAuthenticated(func() (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodPost, config.ServerURL+"/v0/node/stake", bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
+	})
 	if err != nil {
-		return fmt.Errorf("stake request failed: %w", err)
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -212,8 +232,7 @@ var scorerRegisterCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		auth.LoadConfig()
 
-		header, err := auth.AuthHeader()
-		if err != nil {
+		if _, err := auth.LoadTokens(); err != nil {
 			return err
 		}
 
@@ -226,8 +245,8 @@ var scorerRegisterCmd = &cobra.Command{
 			StakeAmount   float64 `json:"stake_amount"`
 			TotalAnswered int     `json:"total_answered"`
 		}
-		haveReqs := apiGet(header, "/v0/node/scorer-requirements", &reqs) == nil
-		haveProfile := apiGet(header, "/v0/node/stake", &profile) == nil
+		haveReqs := apiGet("/v0/node/scorer-requirements", &reqs) == nil
+		haveProfile := apiGet("/v0/node/stake", &profile) == nil
 		if haveReqs && haveProfile {
 			fmt.Println("Scorer requirements:")
 			printRequirement("Answered questions", float64(profile.TotalAnswered), float64(reqs.MinAnswered))
@@ -235,11 +254,11 @@ var scorerRegisterCmd = &cobra.Command{
 			fmt.Println()
 		}
 
-		req, _ := http.NewRequest(http.MethodPost, config.ServerURL+"/v0/node/register-scorer", nil)
-		req.Header.Set("Authorization", header)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := auth.DoAuthenticated(func() (*http.Request, error) {
+			return http.NewRequest(http.MethodPost, config.ServerURL+"/v0/node/register-scorer", nil)
+		})
 		if err != nil {
-			return fmt.Errorf("scorer registration failed: %w", err)
+			return err
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
@@ -269,8 +288,12 @@ var askCmd = &cobra.Command{
 		if askMode != "directed" && askMode != "evaluated" {
 			return fmt.Errorf("--mode must be directed or evaluated")
 		}
-		if askMode == "directed" && askNodeID == "" {
-			return fmt.Errorf("choose a provider with --node-id; discover providers with plenarai providers, or explicitly use --mode evaluated")
+		if askMode == "directed" {
+			auth.LoadConfig()
+			askNodeID, _ = withSavedProvider(askNodeID, "")
+			if askNodeID == "" {
+				return errChooseProvider()
+			}
 		}
 		if askMode == "evaluated" && askNodeID != "" {
 			return fmt.Errorf("--node-id cannot be combined with --mode evaluated")
@@ -281,7 +304,7 @@ var askCmd = &cobra.Command{
 		fmt.Println("Avoid including personal data or secrets in the question text.")
 		result, err := questioner.Ask(question, askNodeID, askCost)
 		if err != nil {
-			return fmt.Errorf("ask failed: %w", err)
+			return err
 		}
 
 		fmt.Printf("Question submitted (ID: %s)\n", result.QuestionID)
@@ -384,26 +407,28 @@ var statusCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		auth.LoadConfig()
 
-		header, err := auth.AuthHeader()
-		if err != nil {
-			fmt.Println("Not logged in. Use 'plenarai login' first.")
-			return nil
+		if _, err := auth.LoadTokens(); err != nil {
+			return err
 		}
 
 		// User
 		var me struct {
+			ID    string `json:"id"`
 			Email string `json:"email"`
 			Role  string `json:"role"`
 		}
-		if err := apiGet(header, "/v0/users/me", &me); err == nil {
+		if err := apiGet("/v0/users/me", &me); err != nil {
+			fmt.Printf("Account: unavailable (%v)\n", err)
+		} else {
 			fmt.Printf("User:    %s (%s)\n", me.Email, me.Role)
+			fmt.Printf("Node ID: %s\n", me.ID)
 		}
 
 		// Wallet
 		var wallet struct {
 			BalanceCredits float64 `json:"balance_credits"`
 		}
-		if err := apiGet(header, "/v0/wallet", &wallet); err == nil {
+		if err := apiGet("/v0/wallet", &wallet); err == nil {
 			fmt.Printf("Balance: %.4f credits\n", wallet.BalanceCredits)
 		}
 
@@ -416,7 +441,7 @@ var statusCmd = &cobra.Command{
 			TotalWon      int     `json:"total_won"`
 			IsScorer      bool    `json:"is_scorer"`
 		}
-		if err := apiGet(header, "/v0/node/stake", &stake); err == nil {
+		if err := apiGet("/v0/node/stake", &stake); err == nil {
 			fmt.Printf("Stake:   %.1f credits", stake.StakeAmount)
 			if stake.IsSuspended {
 				fmt.Print(" (SUSPENDED)")
@@ -432,21 +457,35 @@ var statusCmd = &cobra.Command{
 		}
 
 		// Selected model
-		model := viper.GetString("ollama.model")
-		if model == "" {
-			model = "(not configured - run 'plenarai setup')"
+		fmt.Printf("Model:   %s\n", configuredModel())
+		if id, _ := savedProvider(); id != "" {
+			fmt.Printf("Asking:  %s (change with 'plenarai use')\n", id)
 		}
-		fmt.Printf("Model:   %s\n", model)
 
 		fmt.Printf("Server:  %s\n", config.ServerURL)
 		return nil
 	},
 }
 
-func apiGet(authHeader, path string, out any) error {
-	req, _ := http.NewRequest(http.MethodGet, config.ServerURL+path, nil)
-	req.Header.Set("Authorization", authHeader)
-	resp, err := http.DefaultClient.Do(req)
+// configuredModel names the model that 'plenarai node' would use by default.
+func configuredModel() string {
+	if saved := viper.GetString("llama.model_path"); saved != "" {
+		name := filepath.Base(saved)
+		if !fileExists(saved) {
+			name += " (file missing - run 'plenarai setup')"
+		}
+		return name
+	}
+	if saved := viper.GetString("ollama.model"); saved != "" {
+		return saved
+	}
+	return "(not configured - run 'plenarai setup')"
+}
+
+func apiGet(path string, out any) error {
+	resp, err := auth.DoAuthenticated(func() (*http.Request, error) {
+		return http.NewRequest(http.MethodGet, config.ServerURL+path, nil)
+	})
 	if err != nil {
 		return err
 	}
