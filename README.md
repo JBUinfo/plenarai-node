@@ -47,6 +47,7 @@ The bundled engine applies the chat template embedded in the model file. Legacy 
 ./plenarai                                # menu: log in, choose a provider, start or resume a chat
 ./plenarai providers                      # discover providers by seven-day usage
 ./plenarai use NODE_ID                     # save a provider (first column of the list above)
+./plenarai chat open-web                   # continue your chats in the browser
 ./plenarai chat                            # encrypted conversation with that provider
 ./plenarai provider-profile                # describe your own node to others
 ./plenarai status                          # balance, stake, earnings
@@ -55,6 +56,8 @@ The bundled engine applies the chat template embedded in the model file. Legacy 
 
 ## Security notes
 
+- `plenarai node` installs new releases automatically, at startup and later when idle, if GitHub and plenarai.com publish the same checksum. Use `--no-auto-update` to decide yourself.
+- New encrypted chats send the provider a random ID instead of your account ID. The provider still reads what you send it.
 - `use` and `chat` add the provider's key fingerprint automatically the first time (trust on first use, like SSH) and refuse later changes. To rule out impersonation from the start, pass the fingerprint its operator gives you: `plenarai use NODE_ID --fingerprint FINGERPRINT`.
 - Questions travel encrypted; nodes do not receive account or payment identity, but their plaintext task can reveal its author.
 - Never include personal data or secrets in a question.

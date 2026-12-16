@@ -67,6 +67,7 @@ var (
 	ollamaURL           string
 	stakeAmount         float64
 	noUI                bool
+	noAutoUpdate        bool
 	setupEngine         string
 	setupModelPath      string
 	setupModelURL       string
@@ -87,6 +88,7 @@ func init() {
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(updateCmd)
 
+	nodeCmd.Flags().BoolVar(&noAutoUpdate, "no-auto-update", false, "do not install new versions automatically")
 	nodeCmd.Flags().StringVarP(&promptFile, "prompt", "p", "", "path to custom prompt file")
 	nodeCmd.Flags().StringVarP(&modelName, "model", "m", "llama3", "ollama model to use (legacy --engine ollama)")
 	nodeCmd.Flags().StringVar(&modelPath, "model-path", "", "path to a custom GGUF model file (uses the bundled llama.cpp engine)")
@@ -192,6 +194,19 @@ var nodeCmd = &cobra.Command{
 		if contextWindowTokens < inference.DefaultContextWindowTokens || contextWindowTokens > inference.MaxContextWindowTokens {
 			return fmt.Errorf("context-window-tokens must be between %d and %d", inference.DefaultContextWindowTokens, inference.MaxContextWindowTokens)
 		}
+		executable, err := update.Executable()
+		if err != nil {
+			return err
+		}
+		if !noAutoUpdate {
+			fmt.Println("Checking for updates...")
+			if tag, err := update.Auto(); err != nil {
+				fmt.Printf("Could not update now; continuing with %s (%v).\n", config.Version, err)
+			} else if tag != "" {
+				fmt.Printf("Updated %s -> %s. Restarting...\n", config.Version, tag)
+				return restartNode(executable, tag)
+			}
+		}
 		auth.LoadConfig()
 
 		finalModel := modelName
@@ -223,7 +238,10 @@ var nodeCmd = &cobra.Command{
 			}
 		}
 
-		return node.Run(node.Config{
+		installed := ""
+		err = node.Run(node.Config{
+			AutoUpdate:          !noAutoUpdate,
+			Updated:             func(tag string) { installed = tag },
 			PromptFile:          promptFile,
 			ConfigDir:           auth.ConfigDir(),
 			Model:               finalModel,
@@ -232,7 +250,21 @@ var nodeCmd = &cobra.Command{
 			ContextWindowTokens: contextWindowTokens,
 			ScoreOnly:           scoreOnly,
 		})
+		if errors.Is(err, node.ErrRestart) {
+			return restartNode(executable, installed)
+		}
+		return err
 	},
+}
+
+// restartNode runs the updated program with the same arguments.
+func restartNode(executable, tag string) error {
+	code, err := update.Restart(executable, tag)
+	if err != nil {
+		return err
+	}
+	os.Exit(code)
+	return nil
 }
 
 // depositStake raises the stake to target and charges only the difference.

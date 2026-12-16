@@ -24,6 +24,14 @@ func init() {
 	chatCmd.Flags().StringVar(&chatPrivacy, "privacy", opaque.PrivacyMode, "privacy: client_encrypted_v2 or explicit server_readable")
 	chatCmd.Flags().StringVar(&chatFingerprint, "provider-fingerprint", "", "check the provider against this fingerprint (default: saved, or added automatically)")
 	chatCmd.Flags().Float64Var(&chatCost, "cost", 1, "credits per encrypted turn")
+	chatCmd.AddCommand(&cobra.Command{Use: "open-web", Args: cobra.NoArgs, Short: "Open your chats in the browser and continue them in either place", RunE: func(cmd *cobra.Command, args []string) error {
+		message, err := openChatsInBrowser()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), message)
+		return nil
+	}})
 	keys := &cobra.Command{Use: "keys", Short: "Export or import password-encrypted conversation keys"}
 	export := &cobra.Command{Use: "export FILE", Args: cobra.ExactArgs(1), Short: "Back up conversation keys (does not export the remote ciphertext history)", RunE: func(cmd *cobra.Command, args []string) error {
 		v, err := opaquechat.OpenVault()

@@ -17,7 +17,7 @@ func runMenu(cmd *cobra.Command) error {
 	for {
 		auth.LoadConfig()
 		providerID, _ := savedProvider()
-		action, err := tui.Run(tui.Options{ProviderID: providerID, SaveProvider: useProvider, Notice: notice})
+		action, err := tui.Run(tui.Options{ProviderID: providerID, SaveProvider: useProvider, OpenWeb: openChatsInBrowser, Notice: notice})
 		if err != nil || !action.Chat {
 			return err
 		}
@@ -42,4 +42,31 @@ func useProvider(id string) error {
 		}
 	}
 	return saveProvider(id, fingerprint)
+}
+
+// openChatsInBrowser passes the local conversation keys to the website.
+func openChatsInBrowser() (string, error) {
+	owner, err := opaquechat.Owner()
+	if err != nil {
+		return "", err
+	}
+	transfer, err := opaquechat.PrepareBrowserTransfer(owner)
+	if err != nil {
+		return "", err
+	}
+	if transfer.Chats == 0 {
+		if transfer.Busy > 0 {
+			return "Your chats have an unfinished message. Resume them here first, then try again.", nil
+		}
+		return "You have no chats on this device yet.", nil
+	}
+	_ = auth.OpenBrowser(transfer.URL)
+	text := fmt.Sprintf("Opening your chats in the browser (%d). If it did not open, visit this address within 10 minutes:\n\n  %s\n\nDo not share it: together with your account it opens these chats.", transfer.Chats, transfer.URL)
+	if transfer.Busy > 0 {
+		text += fmt.Sprintf("\n%d more have an unfinished message and were left out.", transfer.Busy)
+	}
+	if transfer.WithRequirements > 0 {
+		text += "\nRequirements saved with /constraint apply only in the CLI."
+	}
+	return text, nil
 }

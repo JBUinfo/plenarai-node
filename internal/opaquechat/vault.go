@@ -30,6 +30,9 @@ type Entry struct {
 	Pending           *opaque.Request `json:"pending,omitempty"`
 	Settings          []byte          `json:"settings,omitempty"`
 	CreationConfirmed bool            `json:"creation_confirmed,omitempty"`
+	// Account owns the conversation. Create.OwnerID is a random ID that the
+	// provider sees; conversations from older versions have the account there.
+	Account string `json:"account,omitempty"`
 	// SummaryMode: "" asks before a paid summary turn, "auto" or "off".
 	SummaryMode string `json:"summary_mode,omitempty"`
 	// Title and UpdatedAt let the menu list conversations without a download.
@@ -55,7 +58,7 @@ func List(owner string) ([]Saved, error) {
 	defer v.Close()
 	rows := []Saved{}
 	for id, e := range v.Entries {
-		if e.Create.OwnerID != owner {
+		if e.account() != owner {
 			continue
 		}
 		row := Saved{ID: id, ProviderID: e.Create.ProviderID, Title: e.Title}
@@ -71,6 +74,13 @@ func List(owner string) ([]Saved, error) {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return rows, nil
+}
+
+func (e *Entry) account() string {
+	if e.Account != "" {
+		return e.Account
+	}
+	return e.Create.OwnerID
 }
 
 // noteMessage records what the list shows; the next Save persists it.
@@ -127,7 +137,7 @@ func OpenVault() (*Vault, error) {
 }
 func validateVault(v *Vault) error {
 	for id, e := range v.Entries {
-		if e == nil || !opaque.ValidID(id) || id != e.Create.ConversationID || len(e.Master) != 32 || len(e.SigningSeed) != 32 || e.Create.Verify() != nil || e.Revision < 0 || len(e.Head) != 0 && len(e.Head) != 32 {
+		if e == nil || !opaque.ValidID(id) || id != e.Create.ConversationID || len(e.Master) != 32 || len(e.SigningSeed) != 32 || e.Create.Verify() != nil || e.Revision < 0 || len(e.Head) != 0 && len(e.Head) != 32 || e.Account != "" && !opaque.ValidID(e.Account) {
 			return fmt.Errorf("invalid conversation key backup")
 		}
 		private := ed25519.NewKeyFromSeed(e.SigningSeed)

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -30,6 +32,9 @@ import (
 )
 
 type Config struct {
+	// AutoUpdate installs new releases while running; Updated learns the tag.
+	AutoUpdate          bool
+	Updated             func(tag string)
 	PromptFile          string
 	ConfigDir           string
 	Model               string
@@ -61,6 +66,11 @@ const (
 	questionQueueCapacity = 64
 	scoreQueueCapacity    = 32
 )
+
+// ErrRestart means an update was installed and the node closed to start it.
+var ErrRestart = errors.New("restarting to finish an update")
+
+const updateInterval = 6 * time.Hour
 
 func Run(cfg Config) error {
 	// Generation ends at EOS or the model's context boundary, without a platform token cap.
@@ -97,6 +107,7 @@ func Run(cfg Config) error {
 		return fmt.Errorf("failed to register public key: %w", err)
 	}
 	fmt.Println("Public key registered with server.")
+	fmt.Println("As an operator you agree not to store, review or share what people send to your node: " + strings.TrimRight(config.ServerURL, "/") + "/acceptable-use")
 	fmt.Println("Security class: standard (secure protocol enabled; host confidentiality is not hardware-verified).")
 
 	// Verify stake before connecting
@@ -182,12 +193,35 @@ func Run(cfg Config) error {
 	questionJobs := make(chan json.RawMessage, questionQueueCapacity)
 	scoreJobs := make(chan json.RawMessage, scoreQueueCapacity)
 
-	// Non-blocking update notice so long-running nodes learn about new releases
-	go func() {
-		if tag, ok := update.CheckAvailable(); ok {
-			fmt.Printf("New version available: %s. Run 'plenarai update' after stopping the node.\n", tag)
-		}
-	}()
+	var busy atomic.Int32
+	restart := make(chan struct{})
+	if cfg.AutoUpdate {
+		go func() {
+			for {
+				time.Sleep(updateInterval + time.Duration(rand.Int64N(int64(time.Hour))))
+				tag, err := update.Auto()
+				if err != nil {
+					logger.Log.Debug("automatic update failed", "error", err)
+				}
+				if tag == "" {
+					continue
+				}
+				console.say("Version %s installed. Restarting as soon as the node is idle...", tag)
+				cfg.Updated(tag)
+				for busy.Load() > 0 || len(questionJobs)+len(scoreJobs) > 0 {
+					time.Sleep(time.Second)
+				}
+				close(restart)
+				return
+			}
+		}()
+	} else {
+		go func() {
+			if tag, ok := update.CheckAvailable(); ok {
+				console.say("New version available: %s. Run 'plenarai update' after stopping the node.", tag)
+			}
+		}()
+	}
 
 	go func() {
 		for data := range questionJobs {
@@ -195,21 +229,25 @@ func Run(cfg Config) error {
 				logger.Log.Info("score-only mode: ignoring question")
 				continue
 			}
+			busy.Add(1)
 			handleQuestion(conn, privKey, data, eng, promptTemplate)
+			busy.Add(-1)
 		}
 	}()
 	go func() {
 		for data := range scoreJobs {
+			busy.Add(1)
 			handleScoreRequest(conn, privKey, data, eng)
+			busy.Add(-1)
 		}
 	}()
 
-	return runNode(conn, wsURL, quit, questionJobs, scoreJobs, capabilities)
+	return runNode(conn, wsURL, quit, restart, questionJobs, scoreJobs, capabilities)
 }
 
 // runNode keeps the node online: it dials with a fresh token, serves until the
 // connection drops and reconnects with exponential backoff until Ctrl+C.
-func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, questionJobs, scoreJobs chan json.RawMessage, capabilities securework.CapabilityAnnouncement) error {
+func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, restart <-chan struct{}, questionJobs, scoreJobs chan json.RawMessage, capabilities securework.CapabilityAnnouncement) error {
 	backoff := 2 * time.Second
 	for {
 		rawConn, err := dial(wsURL)
@@ -239,6 +277,9 @@ func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, questionJobs, 
 				case <-quit:
 					shutdownConn(conn)
 					return nil
+				case <-restart:
+					shutdownConn(conn)
+					return ErrRestart
 				}
 			}
 		}
@@ -247,6 +288,9 @@ func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, questionJobs, 
 		case <-quit:
 			shutdownConn(conn)
 			return nil
+		case <-restart:
+			shutdownConn(conn)
+			return ErrRestart
 		case <-time.After(backoff):
 		}
 		if backoff < 30*time.Second {

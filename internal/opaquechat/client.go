@@ -148,7 +148,14 @@ func Create(v *Vault, owner string, p Provider, archive Archive) (*Session, erro
 		return nil, err
 	}
 	defer opaque.Zero(priv)
-	c := opaque.Create{Version: 2, ConversationID: id, OwnerID: owner, ProviderID: p.ID, ModelRevision: p.ModelRevision, ClientSigningKey: pub, ProviderEncryptionKey: p.EncryptionKey, ProviderSigningKey: p.SigningKey}
+	// The provider sees this ID in every request. A random one per conversation
+	// keeps it from linking the chats of one person.
+	pseudonym, err := opaque.NewID()
+	if err != nil {
+		opaque.Zero(master)
+		return nil, err
+	}
+	c := opaque.Create{Version: 2, ConversationID: id, OwnerID: pseudonym, ProviderID: p.ID, ModelRevision: p.ModelRevision, ClientSigningKey: pub, ProviderEncryptionKey: p.EncryptionKey, ProviderSigningKey: p.SigningKey}
 	if len(archive.Messages)%2 != 0 {
 		opaque.Zero(master)
 		return nil, fmt.Errorf("transfer requires complete user/assistant pairs")
@@ -178,7 +185,7 @@ func Create(v *Vault, owner string, p Provider, archive Archive) (*Session, erro
 		opaque.Zero(master)
 		return nil, err
 	}
-	e := &Entry{Master: master, SigningSeed: priv.Seed(), Create: c}
+	e := &Entry{Master: master, SigningSeed: priv.Seed(), Create: c, Account: owner}
 	v.Entries[id] = e
 	// Persist keys before the first network mutation. A failed upload can be resumed.
 	if err = v.Save(); err != nil {
@@ -212,7 +219,7 @@ func Resume(v *Vault, owner, id string) (*Session, error) {
 	if e == nil {
 		return nil, fmt.Errorf("the local key for this conversation is missing; import its encrypted key backup")
 	}
-	if e.Create.OwnerID != owner {
+	if e.account() != owner {
 		return nil, fmt.Errorf("this key belongs to another account")
 	}
 	s := &Session{Vault: v, Entry: e, Owner: owner}
@@ -328,7 +335,7 @@ func (s *Session) sync(cached *cacheState) error {
 		}
 		for _, t := range page {
 			h := t.Request.Header
-			if t.Request.Verify() != nil || h.ConversationID != s.id() || h.OwnerID != s.Owner || h.ProviderID != c.Create.ProviderID || h.ModelRevision != c.Create.ModelRevision ||
+			if t.Request.Verify() != nil || h.ConversationID != s.id() || h.OwnerID != c.Create.OwnerID || h.ProviderID != c.Create.ProviderID || h.ModelRevision != c.Create.ModelRevision ||
 				!bytes.Equal(h.ClientSigningKey, c.Create.ClientSigningKey) || !bytes.Equal(h.ProviderEncryptionKey, c.Create.ProviderEncryptionKey) || !bytes.Equal(h.ProviderSigningKey, c.Create.ProviderSigningKey) {
 				return fmt.Errorf("invalid encrypted history chain")
 			}
@@ -685,7 +692,7 @@ func (s *Session) sendRecord(rec record, messages []inference.Message, b Budget,
 	if err != nil {
 		return "", err
 	}
-	h := opaque.Header{Version: 2, ConversationID: s.id(), TurnID: id, OwnerID: s.Owner, ProviderID: c.ProviderID, ModelRevision: c.ModelRevision,
+	h := opaque.Header{Version: 2, ConversationID: s.id(), TurnID: id, OwnerID: c.OwnerID, ProviderID: c.ProviderID, ModelRevision: c.ModelRevision,
 		BaseRevision: s.Conversation.Revision, Sequence: s.Conversation.NextSequence, CostUnits: int64(math.Round(cost * 1e8)), ExpiresAt: time.Now().Add(opaque.Lifetime).Unix(),
 		PreviousDigest: s.Conversation.HeadDigest, ClientSigningKey: c.ClientSigningKey, EphemeralKey: ephemeral.PublicKey().Bytes(), ProviderEncryptionKey: c.ProviderEncryptionKey, ProviderSigningKey: c.ProviderSigningKey}
 	rec.EphemeralPrivate = ephemeral.Bytes()

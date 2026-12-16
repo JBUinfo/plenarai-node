@@ -17,7 +17,11 @@ import (
 	"github.com/plenarai/cli/internal/config"
 )
 
-var httpClient = &http.Client{Timeout: 60 * time.Second}
+var (
+	httpClient     = &http.Client{Timeout: 20 * time.Second}
+	downloadClient = &http.Client{Timeout: 10 * time.Minute}
+	releasesURL    = "https://api.github.com/repos/" + config.ReleaseRepo + "/releases?per_page=30"
+)
 
 type Release struct {
 	TagName string  `json:"tag_name"`
@@ -33,8 +37,7 @@ type Asset struct {
 // LatestRelease fetches the highest SemVer release from GitHub. The beta
 // channel publishes prereleases, which /releases/latest never returns.
 func LatestRelease() (*Release, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=30", config.ReleaseRepo)
-	resp, err := httpClient.Get(url)
+	resp, err := httpClient.Get(releasesURL)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach GitHub: %w", err)
 	}
@@ -239,7 +242,15 @@ func SelfUpdate() (string, error) {
 	if config.Version != "dev" && !isNewer(rel.TagName, config.Version) {
 		return fmt.Sprintf("already up to date (%s)", config.Version), nil
 	}
+	if err := install(rel, ""); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("updated %s -> %s", config.Version, rel.TagName), nil
+}
 
+// install replaces the running executable with the release binary after checking
+// its checksum. A second checksum source, when given, must agree.
+func install(rel *Release, second string) error {
 	assetName := AssetName()
 	var binURL, sumURL string
 	for _, a := range rel.Assets {
@@ -251,15 +262,15 @@ func SelfUpdate() (string, error) {
 		}
 	}
 	if binURL == "" {
-		return "", fmt.Errorf("release %s has no binary for %s", rel.TagName, assetName)
+		return fmt.Errorf("release %s has no binary for %s", rel.TagName, assetName)
 	}
 	if sumURL == "" {
-		return "", fmt.Errorf("release %s has no SHA256SUMS.txt, refusing unverified update", rel.TagName)
+		return fmt.Errorf("release %s has no SHA256SUMS.txt, refusing unverified update", rel.TagName)
 	}
 
 	exePath, err := os.Executable()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
 		exePath = resolved
@@ -268,31 +279,40 @@ func SelfUpdate() (string, error) {
 	tmpPath := exePath + ".new"
 	sum, err := downloadFile(binURL, tmpPath)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.Remove(tmpPath)
 
 	expected, err := expectedChecksum(sumURL, assetName)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if sum != expected {
-		return "", fmt.Errorf("checksum mismatch for %s: refusing update", assetName)
+		return fmt.Errorf("checksum mismatch for %s: refusing update", assetName)
+	}
+	if second != "" {
+		confirmed, err := expectedChecksum(second, assetName)
+		if err != nil {
+			return fmt.Errorf("release %s is not confirmed by the PlenarAI website yet: %w", rel.TagName, err)
+		}
+		if confirmed != sum {
+			return fmt.Errorf("release %s is not confirmed by the PlenarAI website yet", rel.TagName)
+		}
 	}
 
 	// Rename dance: a running executable can't be overwritten on Windows, but it can be renamed
 	oldPath := exePath + ".old"
 	os.Remove(oldPath)
 	if err := os.Rename(exePath, oldPath); err != nil {
-		return "", fmt.Errorf("could not move current binary: %w", err)
+		return fmt.Errorf("could not move current binary: %w", err)
 	}
 	if err := os.Rename(tmpPath, exePath); err != nil {
 		os.Rename(oldPath, exePath) // roll back
-		return "", fmt.Errorf("could not install new binary: %w", err)
+		return fmt.Errorf("could not install new binary: %w", err)
 	}
 	os.Remove(oldPath) // fails on Windows while running; cleaned up on next start
 
-	return fmt.Sprintf("updated %s -> %s", config.Version, rel.TagName), nil
+	return nil
 }
 
 // CleanupOldBinary removes the leftover .old file from a previous update.
@@ -303,7 +323,7 @@ func CleanupOldBinary() {
 }
 
 func downloadFile(url, dest string) (string, error) {
-	resp, err := httpClient.Get(url)
+	resp, err := downloadClient.Get(url)
 	if err != nil {
 		return "", fmt.Errorf("download failed: %w", err)
 	}

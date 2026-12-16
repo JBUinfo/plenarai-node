@@ -33,6 +33,7 @@ const visibleRows = 10
 type Options struct {
 	ProviderID   string
 	SaveProvider func(id string) error
+	OpenWeb      func() (string, error)
 	// Notice is shown above the menu, for example why the last chat ended.
 	Notice string
 }
@@ -59,10 +60,11 @@ const (
 	itemProvider = iota
 	itemStart
 	itemResume
+	itemWeb
 	itemCredits
 )
 
-var menuItems = []string{"Choose an AI provider", "Start chatting", "Resume chatting", "Buy more credits"}
+var menuItems = []string{"Choose an AI provider", "Start chatting", "Resume chatting", "Open my chats in the browser", "Buy more credits"}
 
 type provider struct {
 	UserID       string   `json:"user_id"`
@@ -111,6 +113,10 @@ type (
 	}
 	conversationsMsg struct {
 		rows []opaquechat.Saved
+		err  error
+	}
+	webMsg struct {
+		text string
 		err  error
 	}
 	providerSavedMsg struct {
@@ -214,6 +220,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		m.notice = "Provider saved. You can start chatting."
+	case webMsg:
+		m.state, m.cursor, m.notice = stateMenu, itemWeb, msg.text
+		if msg.err != nil {
+			m.failure = msg.err.Error()
+		}
 	case conversationsMsg:
 		m.state, m.cursor = stateMenu, itemResume
 		switch {
@@ -313,6 +324,12 @@ func (m Model) choose() (tea.Model, tea.Cmd) {
 			}
 			rows, err := opaquechat.List(owner)
 			return conversationsMsg{rows, err}
+		})
+	case itemWeb:
+		openWeb := m.options.OpenWeb
+		return m.load("Preparing your chats...", func() tea.Msg {
+			text, err := openWeb()
+			return webMsg{text, err}
 		})
 	case itemCredits:
 		page := strings.TrimRight(config.ServerURL, "/") + "/wallet"
