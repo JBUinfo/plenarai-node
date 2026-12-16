@@ -51,3 +51,14 @@ func TestMenuFollowsTheSession(t *testing.T) {
 		t.Fatalf("expired session menu:\n%s", view)
 	}
 }
+
+func TestResponseTime(t *testing.T) {
+	for ms, want := range map[float64]string{4830: "usually answers in 4.8 s", 59990: "usually answers in 60.0 s", 119700: "usually answers in 2 min 0 s"} {
+		if got := ResponseTime(&ms); got != want {
+			t.Errorf("ResponseTime(%v) = %q, want %q", ms, got, want)
+		}
+	}
+	if got := ResponseTime(nil); got != "no response time yet" {
+		t.Errorf("without data = %q", got)
+	}
+}

@@ -24,11 +24,12 @@ func handleQuestion(conn *SafeConn, privKey *ecdh.PrivateKey, rawData json.RawMe
 		logger.Log.Warn("secure-worker rejected malformed question", "error", err)
 		return
 	}
+	done := console.job("Question received. Answering...", "Answer sent")
 	var jobID string
 	if metadata.WorkKind == opaque.WorkKind {
 		result, e := secureworker.ProcessOpaque(context.Background(), privKey, rawData, promptTemplate, eng.completeMessagesWithUsage)
 		if e != nil {
-			logger.Log.Warn("encrypted conversation job rejected")
+			done("the request was invalid or had expired")
 			return
 		}
 		data, e := json.Marshal(map[string]any{"type": "opaque_response", "data": result})
@@ -36,8 +37,14 @@ func handleQuestion(conn *SafeConn, privKey *ecdh.PrivateKey, rawData json.RawMe
 			e = conn.WriteMessage(websocket.TextMessage, data)
 		}
 		if e != nil {
-			logger.Log.Warn("encrypted conversation relay failed")
+			done("the connection was lost before the answer could be sent")
+			return
 		}
+		if result.Status != "completed" {
+			done(failureText(result.FailureCode))
+			return
+		}
+		done("")
 		return
 	}
 	var envelope securework.Envelope
@@ -54,17 +61,32 @@ func handleQuestion(conn *SafeConn, privKey *ecdh.PrivateKey, rawData json.RawMe
 		jobID, envelope, err = secureworker.ProcessQuestionWithError(privKey, rawData, promptTemplate, eng.completeSafe)
 	}
 	if err != nil {
-		logger.Log.Warn("secure-worker rejected question", "error", err)
+		logger.Log.Debug("secure-worker rejected question", "error", err)
+		done("the request was invalid or had expired")
 		return
 	}
 	data, err := json.Marshal(map[string]any{"type": "response", "data": envelope})
 	if err != nil {
 		logger.Log.Error("failed to encode response envelope", "error", err)
+		done("internal error")
 		return
 	}
 	if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-		logger.Log.Error("failed to relay response envelope", "error", err)
+		logger.Log.Debug("failed to relay response envelope", "error", err)
+		done("the connection was lost before the answer could be sent")
 		return
 	}
-	logger.Log.Info("encrypted response relayed", "question_id", jobID)
+	logger.Log.Debug("encrypted response relayed", "question_id", jobID)
+	done("")
+}
+
+// failureText explains the failure codes an encrypted answer can carry.
+func failureText(code string) string {
+	switch code {
+	case "invalid_context":
+		return "the conversation was invalid or too long for this model"
+	case "output_too_large":
+		return "the answer was too long"
+	}
+	return "the model could not answer"
 }

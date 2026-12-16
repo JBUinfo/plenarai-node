@@ -214,7 +214,8 @@ func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, questionJobs, 
 	for {
 		rawConn, err := dial(wsURL)
 		if err != nil {
-			logger.Log.Warn("connection failed", "error", err)
+			logger.Log.Debug("connection failed", "error", err)
+			console.disconnected(err)
 		} else {
 			if old := conn.Swap(rawConn); old != nil {
 				old.Close()
@@ -223,7 +224,7 @@ func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, questionJobs, 
 				logger.Log.Warn("could not announce node capabilities", "error", err)
 				_ = conn.Close()
 			} else {
-				fmt.Println("Connected as node. Waiting for questions...")
+				console.connected()
 				backoff = 2 * time.Second
 
 				disconnected := make(chan error, 1)
@@ -233,10 +234,8 @@ func runNode(conn *SafeConn, wsURL string, quit <-chan os.Signal, questionJobs, 
 
 				select {
 				case serr := <-disconnected:
-					if !isExpectedClose(serr) {
-						logger.Log.Warn("connection lost; reconnecting", "error", serr)
-						fmt.Println("Connection lost; reconnecting...")
-					}
+					logger.Log.Debug("connection lost; reconnecting", "error", serr)
+					console.disconnected(serr)
 				case <-quit:
 					shutdownConn(conn)
 					return nil
@@ -316,18 +315,12 @@ func probeOllama(baseURL string) error {
 	return nil
 }
 
-func isExpectedClose(err error) bool {
-	var ce *websocket.CloseError
-	if !errors.As(err, &ce) {
-		return false
-	}
-	return ce.Code == websocket.CloseNormalClosure || ce.Code == websocket.CloseGoingAway
-}
+var errTooManyNodes = errors.New("the server does not accept more nodes from your internet connection. Stop another node; this one keeps retrying")
 
 func dial(wsURL string) (*websocket.Conn, error) {
 	// Long-lived nodes outlive access tokens; refresh before each attempt.
 	if rerr := auth.Refresh(); rerr != nil {
-		logger.Log.Warn("token refresh failed; trying stored token", "error", rerr)
+		logger.Log.Debug("token refresh failed; trying stored token", "error", rerr)
 	}
 	wsHeader, err := auth.AuthHeader()
 	if err != nil {
@@ -339,7 +332,7 @@ func dial(wsURL string) (*websocket.Conn, error) {
 	if err != nil && resp != nil {
 		switch resp.StatusCode {
 		case http.StatusTooManyRequests:
-			return nil, fmt.Errorf("rejected: too many node connections from your IP (server limit reached)")
+			return nil, errTooManyNodes
 		case http.StatusUnauthorized:
 			return nil, auth.ErrSessionExpired
 		default:

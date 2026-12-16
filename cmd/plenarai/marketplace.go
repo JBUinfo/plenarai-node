@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/plenarai/cli/internal/auth"
 	"github.com/plenarai/cli/internal/config"
+	"github.com/plenarai/cli/internal/tui"
 	"github.com/spf13/cobra"
 	"math"
 	"net/http"
@@ -16,13 +17,14 @@ import (
 )
 
 type providerRow struct {
-	UserID         string  `json:"user_id"`
-	ModelName      string  `json:"model_name"`
-	Availability   string  `json:"availability"`
-	UniqueUsers    int     `json:"unique_users_7d"`
-	ReturningUsers int     `json:"returning_users_7d"`
-	Completed      int     `json:"completed_directed_7d"`
-	MinCost        float64 `json:"min_question_cost"`
+	UserID         string   `json:"user_id"`
+	ModelName      string   `json:"model_name"`
+	Availability   string   `json:"availability"`
+	UniqueUsers    int      `json:"unique_users_7d"`
+	ReturningUsers int      `json:"returning_users_7d"`
+	Completed      int      `json:"completed_directed_7d"`
+	MinCost        float64  `json:"min_question_cost"`
+	MedianMS       *float64 `json:"median_latency_ms"`
 }
 
 func init() {
@@ -43,7 +45,7 @@ func init() {
 		}
 		fmt.Println("Popularity is usage, not verified quality. Beta credits have no cash payout.")
 		for _, p := range rows {
-			fmt.Printf("%s  %s  %s  accounts=%d returning=%d completed=%d min=%.2f\n", p.UserID, p.ModelName, p.Availability, p.UniqueUsers, p.ReturningUsers, p.Completed, math.Max(1, p.MinCost))
+			fmt.Printf("%s  %s  %s  accounts=%d returning=%d completed=%d min=%.2f  %s\n", p.UserID, p.ModelName, p.Availability, p.UniqueUsers, p.ReturningUsers, p.Completed, math.Max(1, p.MinCost), tui.ResponseTime(p.MedianMS))
 		}
 		if len(rows) == 0 {
 			fmt.Println("No published providers.")

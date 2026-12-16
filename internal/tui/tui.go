@@ -65,10 +65,25 @@ const (
 var menuItems = []string{"Choose an AI provider", "Start chatting", "Resume chatting", "Buy more credits"}
 
 type provider struct {
-	UserID       string  `json:"user_id"`
-	ModelName    string  `json:"model_name"`
-	Availability string  `json:"availability"`
-	MinCost      float64 `json:"min_question_cost"`
+	UserID       string   `json:"user_id"`
+	ModelName    string   `json:"model_name"`
+	Availability string   `json:"availability"`
+	MinCost      float64  `json:"min_question_cost"`
+	MedianMS     *float64 `json:"median_latency_ms"`
+}
+
+// ResponseTime describes a provider's seven-day median, which includes the
+// time questions wait in its queue.
+func ResponseTime(medianMS *float64) string {
+	if medianMS == nil {
+		return "no response time yet"
+	}
+	seconds := *medianMS / 1000
+	if seconds < 60 {
+		return fmt.Sprintf("usually answers in %.1f s", seconds)
+	}
+	whole := int(math.Round(seconds))
+	return fmt.Sprintf("usually answers in %d min %d s", whole/60, whole%60)
 }
 
 type account struct {
@@ -357,7 +372,7 @@ func (m Model) View() string {
 			if p.UserID == m.account.ID {
 				own = " · your node"
 			}
-			s.WriteString(row(i == m.cursor, fmt.Sprintf("%s · %.2f credits per message · %s%s", clean(p.ModelName), math.Max(1, p.MinCost), short(p.UserID), own)))
+			s.WriteString(row(i == m.cursor, fmt.Sprintf("%s · %.2f credits per message · %s · %s%s", clean(p.ModelName), math.Max(1, p.MinCost), ResponseTime(p.MedianMS), short(p.UserID), own)))
 		}
 		help = fmt.Sprintf("%d of %d. Enter to select, esc to go back", m.cursor+1, len(m.providers))
 	case stateConversations:

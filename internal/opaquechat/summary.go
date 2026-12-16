@@ -282,13 +282,13 @@ func (s *Session) summaryAllowed(meta summaryMeta, cost float64) bool {
 	case "off":
 		return false
 	case "auto":
-		s.notify(fmt.Sprintf("Updating the summary of #%d-#%d with the provider (%g credits)...", meta.CoversFrom, meta.CoversThrough, cost))
+		s.notify(fmt.Sprintf("Updating the summary of #%d-#%d with the provider (%.2f credits)...", meta.CoversFrom, meta.CoversThrough, cost))
 		return true
 	}
 	if s.Confirm == nil {
 		return false
 	}
-	answer := strings.ToLower(strings.TrimSpace(s.Confirm(fmt.Sprintf("The conversation no longer fits the provider's context window. Ask the provider to summarize exchanges #%d-#%d for %g credits? [y]es / [n]o / [always] / [never]", meta.CoversFrom, meta.CoversThrough, cost))))
+	answer := strings.ToLower(strings.TrimSpace(s.Confirm(fmt.Sprintf("The conversation no longer fits the provider's context window. Ask the provider to summarize exchanges #%d-#%d for %.2f credits? [y]es / [n]o / [always] / [never]", meta.CoversFrom, meta.CoversThrough, cost))))
 	switch answer {
 	case "always", "siempre":
 		s.Entry.SummaryMode = "auto"

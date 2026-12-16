@@ -283,7 +283,7 @@ func runOpaqueChat(cmd *cobra.Command, args []string) error {
 	if minimum, e := s.MinCost(); e == nil && !cmd.Flags().Changed("cost") && minimum > chatCost {
 		chatCost = minimum
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Price: %g credits per message.\n", chatCost)
+	fmt.Fprintf(cmd.OutOrStdout(), "Price: %.2f credits per message.\n", chatCost)
 	scanner := bufio.NewScanner(cmd.InOrStdin())
 	scanner.Buffer(make([]byte, 4096), 128<<10)
 	s.Notify = func(message string) { fmt.Fprintln(cmd.OutOrStdout(), message) }
@@ -327,7 +327,7 @@ func runOpaqueChat(cmd *cobra.Command, args []string) error {
 				if s.Confirm == nil {
 					return false
 				}
-				answer := strings.ToLower(strings.TrimSpace(s.Confirm(fmt.Sprintf("Rebuilding from the original exchanges takes %d summary turns (%g credits). Continue? [y/N]", turns, float64(turns)*chatCost))))
+				answer := strings.ToLower(strings.TrimSpace(s.Confirm(fmt.Sprintf("Rebuilding from the original exchanges takes %d summary turns (%.2f credits). Continue? [y/N]", turns, float64(turns)*chatCost))))
 				return answer == "y" || answer == "yes" || answer == "s" || answer == "si" || answer == "sí"
 			})
 			if e != nil {

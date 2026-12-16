@@ -25,19 +25,24 @@ func handleScoreRequest(conn *SafeConn, privKey *ecdh.PrivateKey, rawData json.R
 	}
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
+	done := console.job("Answers received to judge. Scoring...", "Scores sent")
 	jobID, envelope, err := secureworker.ProcessScoreWithContext(ctx, privKey, rawData, eng.complete, eng.completeMessages)
 	if err != nil {
-		logger.Log.Warn("secure-worker rejected score request", "error", err)
+		logger.Log.Debug("secure-worker rejected score request", "error", err)
+		done("the request was invalid or had expired")
 		return
 	}
 	data, err := json.Marshal(map[string]any{"type": "score_response", "data": envelope})
 	if err != nil {
 		logger.Log.Error("failed to encode score envelope", "error", err)
+		done("internal error")
 		return
 	}
 	if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-		logger.Log.Error("failed to relay score envelope", "error", err)
+		logger.Log.Debug("failed to relay score envelope", "error", err)
+		done("the connection was lost before the scores could be sent")
 		return
 	}
-	logger.Log.Info("encrypted scores relayed", "question_id", jobID)
+	logger.Log.Debug("encrypted scores relayed", "question_id", jobID)
+	done("")
 }

@@ -244,7 +244,7 @@ func depositStake(target float64) error {
 	}
 	amount := target - current.StakeAmount
 	if amount <= 0 {
-		fmt.Printf("Stake: %.1f credits already deposited; nothing charged.\n", current.StakeAmount)
+		fmt.Printf("Stake: %.2f credits already deposited; nothing charged.\n", current.StakeAmount)
 		return nil
 	}
 	if current.StakeAmount > 0 && amount < minStakeDeposit {
@@ -268,7 +268,7 @@ func depositStake(target float64) error {
 		json.NewDecoder(resp.Body).Decode(&errResp)
 		return fmt.Errorf("stake failed: %s", errResp["error"])
 	}
-	fmt.Printf("Staked %.1f credits.\n", amount)
+	fmt.Printf("Staked %.2f credits.\n", amount)
 	return nil
 }
 
@@ -417,7 +417,7 @@ var statusCmd = &cobra.Command{
 			BalanceCredits float64 `json:"balance_credits"`
 		}
 		if err := apiGet("/v0/wallet", &wallet); err == nil {
-			fmt.Printf("Balance: %.4f credits\n", wallet.BalanceCredits)
+			fmt.Printf("Balance: %.2f credits\n", wallet.BalanceCredits)
 		}
 
 		// Stake / Node profile
@@ -430,13 +430,13 @@ var statusCmd = &cobra.Command{
 			IsScorer      bool    `json:"is_scorer"`
 		}
 		if err := apiGet("/v0/node/stake", &stake); err == nil {
-			fmt.Printf("Stake:   %.1f credits", stake.StakeAmount)
+			fmt.Printf("Stake:   %.2f credits", stake.StakeAmount)
 			if stake.IsSuspended {
 				fmt.Print(" (SUSPENDED)")
 			}
 			fmt.Println()
 			fmt.Printf("Answered: %d   Won: %d\n", stake.TotalAnswered, stake.TotalWon)
-			fmt.Printf("Earnings: %.4f credits\n", stake.Earnings)
+			fmt.Printf("Earnings: %.2f credits\n", stake.Earnings)
 			scorerState := "no"
 			if stake.IsScorer {
 				scorerState = "yes"
