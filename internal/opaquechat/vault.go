@@ -11,6 +11,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/plenarai/cli/internal/auth"
 	"github.com/plenarai/cli/internal/opaque"
@@ -29,7 +32,59 @@ type Entry struct {
 	CreationConfirmed bool            `json:"creation_confirmed,omitempty"`
 	// SummaryMode: "" asks before a paid summary turn, "auto" or "off".
 	SummaryMode string `json:"summary_mode,omitempty"`
+	// Title and UpdatedAt let the menu list conversations without a download.
+	// This file already holds the keys, so a title exposes nothing new.
+	Title     string `json:"title,omitempty"`
+	UpdatedAt int64  `json:"updated_at,omitempty"`
 }
+
+// Saved describes a conversation whose keys are on this device.
+type Saved struct {
+	ID         string
+	ProviderID string
+	Title      string
+	UpdatedAt  time.Time
+}
+
+// List returns the account's local conversations, most recent first.
+func List(owner string) ([]Saved, error) {
+	v, err := OpenVault()
+	if err != nil {
+		return nil, err
+	}
+	defer v.Close()
+	rows := []Saved{}
+	for id, e := range v.Entries {
+		if e.Create.OwnerID != owner {
+			continue
+		}
+		row := Saved{ID: id, ProviderID: e.Create.ProviderID, Title: e.Title}
+		if e.UpdatedAt > 0 {
+			row.UpdatedAt = time.Unix(e.UpdatedAt, 0)
+		}
+		rows = append(rows, row)
+	}
+	slices.SortFunc(rows, func(a, b Saved) int {
+		if order := b.UpdatedAt.Compare(a.UpdatedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return rows, nil
+}
+
+// noteMessage records what the list shows; the next Save persists it.
+func (e *Entry) noteMessage(text string) {
+	if e.Title == "" {
+		title := []rune(strings.Join(strings.Fields(text), " "))
+		if len(title) > 48 {
+			title = append(title[:47], '…')
+		}
+		e.Title = string(title)
+	}
+	e.UpdatedAt = time.Now().Unix()
+}
+
 type Vault struct {
 	Version int               `json:"version"`
 	Entries map[string]*Entry `json:"entries"`

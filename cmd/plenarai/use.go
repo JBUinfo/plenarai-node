@@ -16,7 +16,7 @@ import (
 const providerHelp = `How to get a node ID:
   - From the catalog: run 'plenarai providers'. The first column is the node ID.
   - From the operator: their node prints its ID when it starts.
-Save it once with 'plenarai use NODE_ID'; ask and chat will then use it.`
+Save it once with 'plenarai use NODE_ID'; chat will then use it.`
 
 const fingerprintHelp = `The fingerprint identifies the node's encryption keys. It is added for you the first time,
 and you are warned if it ever changes. To be sure nobody is impersonating the node, compare
@@ -27,8 +27,8 @@ func init() {
 	var clearSaved bool
 	use := &cobra.Command{
 		Use:   "use [NODE_ID]",
-		Short: "Save the provider that ask and chat use by default, or show it",
-		Long:  "Save the provider that ask and chat use by default. Without arguments, show it.\n\n" + providerHelp + "\n\n" + fingerprintHelp,
+		Short: "Save the provider that chat uses by default, or show it",
+		Long:  "Save the provider that chat uses by default. Without arguments, show it.\n\n" + providerHelp + "\n\n" + fingerprintHelp,
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			auth.LoadConfig()
@@ -79,8 +79,7 @@ func init() {
 				return err
 			}
 			fmt.Printf("Default provider saved: %s\n", id)
-			fmt.Println("Ask it a question:    plenarai ask \"your question\"")
-			fmt.Println("Start encrypted chat: plenarai chat")
+			fmt.Println("Start chatting: plenarai chat")
 			if fingerprint != "" {
 				fmt.Printf("Fingerprint: %s\n", fingerprint)
 				if automatic {

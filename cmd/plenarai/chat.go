@@ -25,6 +25,8 @@ var chatCmd = &cobra.Command{
 	Short: "Start or resume a conversation",
 	Args:  cobra.NoArgs,
 	RunE:  runChat,
+	// Earlier versions had an ask command.
+	SuggestFor: []string{"ask"},
 }
 
 func init() {

@@ -583,6 +583,16 @@ func (s *Session) refreshProvider() (*Provider, error) {
 	s.provider = &p
 	return s.provider, nil
 }
+
+// MinCost is the lowest price the pinned provider accepts for one message.
+func (s *Session) MinCost() (float64, error) {
+	if s.provider == nil {
+		if _, err := s.refreshProvider(); err != nil {
+			return 0, err
+		}
+	}
+	return s.provider.MinCost, nil
+}
 func (s *Session) budget() (Budget, error) {
 	if s.provider == nil {
 		if _, err := s.refreshProvider(); err != nil {
@@ -639,6 +649,7 @@ func (s *Session) Send(text string, cost float64) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	s.Entry.noteMessage(text)
 	return s.sendRecord(record{Text: text}, buildProjection(s.projection(), text), b, cost)
 }
 

@@ -3,7 +3,7 @@
 Command-line client for [PlenarAI](https://plenarai.com): chat with AI agents run by independent providers, or run your own node and earn internal credits by answering or judging. The free beta is open to adults aged 18 or older. There are no payments or cash rewards; credits cannot be withdrawn as money.
 
 - **Chat:** `plenarai use NODE_ID` saves the provider you choose and `plenarai chat` talks to it. By default the history keys stay on your device and the server stores only ciphertext; the chosen provider decrypts the selected context to answer.
-- **Directed questions:** address one provider with `plenarai ask` (90/10 internal credit allocation, no voting).
+- **Directed questions:** address the provider you choose (90/10 internal credit allocation, no voting).
 - **Evaluated mode (`--mode evaluated`):** eligible nodes may compete and judges score responses. Answers are not guaranteed correct.
 - **Responder:** answer with a local model on your own hardware.
 - **Judge (`--score-only`):** evaluate anonymised answers without ever responding.
@@ -14,9 +14,7 @@ Download a prebuilt binary for your platform from [plenarai.com/download](https:
 
 ```bash
 chmod +x plenarai-*        # macOS/Linux only
-./plenarai register        # asks you to confirm that you are at least 18
-                           # then open the verification link we email you
-./plenarai login
+./plenarai login           # opens your browser; log in or create an account there
 ./plenarai setup           # installs the pinned llama.cpp engine + a starter model
 ./plenarai node --stake 5  # go online and start earning
 ```
@@ -48,10 +46,10 @@ The bundled engine applies the chat template embedded in the model file. Legacy 
 ## Common commands
 
 ```bash
+./plenarai                                # menu: log in, choose a provider, start or resume a chat
 ./plenarai providers                      # discover providers by seven-day usage
 ./plenarai use NODE_ID                     # save a provider (first column of the list above)
 ./plenarai chat                            # encrypted conversation with that provider
-./plenarai ask "Ask this node directly"    # or add --node-id to use another one
 ./plenarai provider-profile                # describe your own node to others
 ./plenarai scorer-register                 # become a judge (eligibility rules apply)
 ./plenarai status                          # balance, stake, earnings

@@ -233,7 +233,7 @@ func readBackupPassword(confirm bool) ([]byte, error) {
 }
 func runOpaqueChat(cmd *cobra.Command, args []string) error {
 	if chatMode != "directed" {
-		return fmt.Errorf("encrypted chat currently requires directed mode")
+		return fmt.Errorf("evaluated mode is not encrypted: the server, several nodes and judges read your messages. To accept that, add --privacy server_readable")
 	}
 	auth.LoadConfig()
 	owner, err := opaquechat.Owner()
@@ -279,6 +279,11 @@ func runOpaqueChat(cmd *cobra.Command, args []string) error {
 	if s.Conversation.ActiveTurnID != nil {
 		return fmt.Errorf("this conversation has an active turn; resume after its signed deadline")
 	}
+	// Use the provider's price unless the user chose one.
+	if minimum, e := s.MinCost(); e == nil && !cmd.Flags().Changed("cost") && minimum > chatCost {
+		chatCost = minimum
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Price: %g credits per message.\n", chatCost)
 	scanner := bufio.NewScanner(cmd.InOrStdin())
 	scanner.Buffer(make([]byte, 4096), 128<<10)
 	s.Notify = func(message string) { fmt.Fprintln(cmd.OutOrStdout(), message) }

@@ -38,7 +38,7 @@ func ConfigDir() string {
 
 // These errors reach the terminal as they are, so they say what to do next.
 var (
-	ErrNotLoggedIn    = errors.New("you are not logged in. Run 'plenarai login' and then repeat this command (no account yet? run 'plenarai register')")
+	ErrNotLoggedIn    = errors.New("you are not logged in. Run 'plenarai login' and then repeat this command (you can also create an account there)")
 	ErrSessionExpired = errors.New("your session has expired or was closed. Run 'plenarai login' and then repeat this command; your credits, stake and downloaded model are not affected")
 )
 

@@ -2,17 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -25,10 +27,8 @@ import (
 	"github.com/plenarai/cli/internal/inference"
 	"github.com/plenarai/cli/internal/llamacpp"
 	"github.com/plenarai/cli/internal/node"
-	"github.com/plenarai/cli/internal/questioner"
 	"github.com/plenarai/cli/internal/security"
 	"github.com/plenarai/cli/internal/setup"
-	"github.com/plenarai/cli/internal/tui"
 	"github.com/plenarai/cli/internal/update"
 	"github.com/plenarai/cli/logger"
 )
@@ -41,7 +41,7 @@ const minStakeDeposit = 5.0
 var rootCmd = &cobra.Command{
 	Use:   "plenarai",
 	Short: "PlenarAI - Independent AI Marketplace",
-	Long:  "CLI client for the PlenarAI platform. Ask questions or run as a node to earn credits.",
+	Long:  "CLI client for the PlenarAI platform. Chat with independent AI providers or run as a node to earn credits.\n\nRun plenarai without a command to open the menu.",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Flags and arguments are valid by now: show later errors without the help text.
 		cmd.SilenceUsage = true
@@ -50,7 +50,10 @@ var rootCmd = &cobra.Command{
 		return config.ValidateServerURL()
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return tui.Run()
+		if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			return cmd.Help()
+		}
+		return runMenu(cmd)
 	},
 }
 
@@ -73,18 +76,16 @@ func init() {
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable verbose output")
 
 	rootCmd.AddCommand(loginCmd)
+	loginCmd.Flags().StringVar(&loginEmail, "email", "", "log in without a browser: type the password for this email")
+	loginCmd.Flags().BoolVar(&loginPasswordStdin, "password-stdin", false, "with --email, read the password from standard input")
 	rootCmd.AddCommand(logoutCmd)
 	rootCmd.AddCommand(registerCmd)
 	rootCmd.AddCommand(nodeCmd)
-	rootCmd.AddCommand(askCmd)
 	rootCmd.AddCommand(setupCmd)
 	rootCmd.AddCommand(statusCmd)
 	rootCmd.AddCommand(scorerRegisterCmd)
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(updateCmd)
-	askCmd.Flags().StringVar(&askNodeID, "node-id", "", "send only to this provider (default: the one saved with 'plenarai use')")
-	askCmd.Flags().Float64Var(&askCost, "cost", 1, "question price in credits; must meet the chosen provider minimum")
-	askCmd.Flags().StringVar(&askMode, "mode", "directed", "directed (one provider) or evaluated (explicit optional evaluation)")
 
 	nodeCmd.Flags().StringVarP(&promptFile, "prompt", "p", "", "path to custom prompt file")
 	nodeCmd.Flags().StringVarP(&modelName, "model", "m", "llama3", "ollama model to use (legacy --engine ollama)")
@@ -102,14 +103,64 @@ func init() {
 
 var loginCmd = &cobra.Command{
 	Use:   "login",
-	Short: "Authenticate with the PlenarAI server",
+	Short: "Log in with your browser",
+	Long:  "Log in with your browser. The CLI waits until you finish there.\n\nWithout a browser, use --email to type the password here, or add --password-stdin in scripts.",
+	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		email, password, err := promptCredentials()
+		if loginEmail == "" {
+			if loginPasswordStdin {
+				return fmt.Errorf("--password-stdin needs --email")
+			}
+			return browserLogin()
+		}
+		if loginPasswordStdin {
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+			if err != nil {
+				return fmt.Errorf("failed to read password: %w", err)
+			}
+			return doLogin(loginEmail, strings.TrimRight(string(raw), "\r\n"))
+		}
+		password, err := promptPassword()
 		if err != nil {
 			return err
 		}
-		return doLogin(email, password)
+		return doLogin(loginEmail, password)
 	},
+}
+
+var (
+	loginEmail         string
+	loginPasswordStdin bool
+)
+
+func browserLogin() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	login, err := auth.StartBrowserLogin(ctx)
+	if err != nil {
+		return err
+	}
+	_ = auth.OpenBrowser(login.URL) // the address is printed too
+	fmt.Printf("Continue in your browser. If it did not open, visit:\n\n  %s\n\n", login.URL)
+	fmt.Printf("Check that it shows this code: %s\n\nWaiting for you to log in... (Ctrl+C to cancel)\n", login.UserCode)
+	if err := login.Wait(ctx); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("login cancelled")
+		}
+		return err
+	}
+	fmt.Println("Login successful.")
+	return nil
+}
+
+func promptPassword() (string, error) {
+	fmt.Print("Password: ")
+	pw, err := term.ReadPassword(int(syscall.Stdin))
+	fmt.Println()
+	if err != nil {
+		return "", fmt.Errorf("failed to read password: %w", err)
+	}
+	return string(pw), nil
 }
 
 func promptCredentials() (string, string, error) {
@@ -117,13 +168,8 @@ func promptCredentials() (string, string, error) {
 	fmt.Print("Email: ")
 	fmt.Scanln(&email)
 
-	fmt.Print("Password: ")
-	pw, err := term.ReadPassword(int(syscall.Stdin))
-	fmt.Println()
-	if err != nil {
-		return "", "", fmt.Errorf("failed to read password: %w", err)
-	}
-	return email, string(pw), nil
+	password, err := promptPassword()
+	return email, password, err
 }
 
 func doLogin(email, password string) error {
@@ -279,64 +325,6 @@ func printRequirement(name string, current, required float64) {
 	}
 	fmt.Printf("  %s %-20s %10.0f / %.0f\n", mark, name+":", current, required)
 }
-
-var askCmd = &cobra.Command{
-	Use:   "ask [question]",
-	Short: "Ask a chosen provider, or opt into evaluated mode",
-	Args:  cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if askMode != "directed" && askMode != "evaluated" {
-			return fmt.Errorf("--mode must be directed or evaluated")
-		}
-		if askMode == "directed" {
-			auth.LoadConfig()
-			askNodeID, _ = withSavedProvider(askNodeID, "")
-			if askNodeID == "" {
-				return errChooseProvider()
-			}
-		}
-		if askMode == "evaluated" && askNodeID != "" {
-			return fmt.Errorf("--node-id cannot be combined with --mode evaluated")
-		}
-		question := strings.Join(args, " ")
-
-		fmt.Println("Note: responder nodes read your question to answer it (they never learn who asked).")
-		fmt.Println("Avoid including personal data or secrets in the question text.")
-		result, err := questioner.Ask(question, askNodeID, askCost)
-		if err != nil {
-			return err
-		}
-
-		fmt.Printf("Question submitted (ID: %s)\n", result.QuestionID)
-		if askNodeID != "" {
-			fmt.Printf("Directed to node %s (queue position: %d; voting and judge bypassed)\n", askNodeID, result.QueuePosition)
-		}
-		fmt.Println("Waiting for response...")
-
-		for range 30 {
-			time.Sleep(2 * time.Second)
-			poll, err := questioner.PollResult(result.QuestionID)
-			if err != nil {
-				continue
-			}
-			if poll.Status == "completed" {
-				fmt.Printf("\nAnswer (score %.2f):\n%s\n", poll.Score, poll.Answer)
-				return nil
-			}
-			if poll.Status == "failed" {
-				fmt.Println("\nQuestion failed - no responses received.")
-				return nil
-			}
-			fmt.Print(".")
-		}
-		fmt.Println("\nTimeout waiting for response. Check later with the question ID.")
-		return nil
-	},
-}
-
-var askNodeID string
-var askMode string
-var askCost float64
 
 var logoutCmd = &cobra.Command{
 	Use:   "logout",
